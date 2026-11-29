@@ -1,0 +1,12 @@
+{
+  "name": "wholesale2amazon-pro",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Frontier Co-op to Amazon USA wholesale product research dashboard",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
