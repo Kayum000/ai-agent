@@ -132,15 +132,16 @@ function importAkibWorkbook(buffer){
 $('csvFile').addEventListener('change',async e=>{
  const f=e.target.files[0];if(!f)return;
  try{
+  let importCount=0;
   if(/\.xlsx?$|\.xls$/i.test(f.name)){
    if(!window.XLSX)throw new Error('Excel reader library did not load');
-   const imported=importAkibWorkbook(await f.arrayBuffer());products=dedupeProducts(imported);
+   const imported=importAkibWorkbook(await f.arrayBuffer());importCount=imported.length;products=dedupeProducts(imported);
   }else{
    const parsed=parseCSV(await f.text());
    products=parsed.map(p=>({...p,wholesale_price:num(p.wholesale_price),selling_price:num(p.selling_price),referral_fee:num(p.referral_fee),fba_fee:num(p.fba_fee),inbound_shipping:num(p.inbound_shipping),prep_cost:num(p.prep_cost),other_cost:num(p.other_cost)}));
   }
   $('startResearchBtn').disabled=!products.length;
-  $('researchStatus').textContent=products.length+' unique products imported from '+f.name+' (duplicates removed: '+(typeof imported!=="undefined"?imported.length-products.length:0)+'). Buy/sell price, unit profit and quantity-based total profit are shown.';
+  $('researchStatus').textContent=products.length+' unique products imported from '+f.name+' (duplicates removed: '+(importCount-products.length)+'). Buy/sell price, unit profit and quantity-based total profit are shown.';
   draw();
  }catch(err){alert('Could not read product file: '+err.message);}
 });
@@ -183,7 +184,7 @@ $('calcBtn').addEventListener('click',()=>{
 $('templateBtn').addEventListener('click',()=>download('frontier_amazon_template.csv','sku,title,brand,upc,bsr,bsr_category,category,wholesale_price,case_pack,map_price,weight_lb,asin,selling_price,referral_fee,fba_fee,inbound_shipping,prep_cost,other_cost\n'));
 $('exportBtn').addEventListener('click',()=>{
  if(!products.length){alert('Import products first.');return;}
- const rows=products.map(p=>{const c=calc(p);return {...p,net_profit:c.complete?Number(c.profit.toFixed(2)):'',roi_percent:Number.isFinite(c.roi)?Number(c.roi.toFixed(2)):'',profit_margin_percent:Number.isFinite(c.margin)?Number(c.margin.toFixed(2)):'',opportunity_score:c.score,data_coverage_percent:c.coverage,bsr_filter:num(p.bsr)>0&&num(p.bsr)<=200000?'PASS':(num(p.bsr)>200000?'REJECT':'REVIEW'),bsr_category:p.bsr_category||p.category||'',exact_match_confirmed:c.exact?'YES':'NO',resale_eligibility_verified:c.eligible?'YES':'NO',investment_ready:c.ready?'YES':'NO',risk_flags:c.warnings.join('; ')};});
+ const rows=products.map(p=>{const c=calc(p);return {...p,net_profit:c.complete?Number(c.profit.toFixed(2)):'',total_profit:c.complete&&num(p.quantity)>0?Number((c.profit*num(p.quantity)).toFixed(2)):'',roi_percent:Number.isFinite(c.roi)?Number(c.roi.toFixed(2)):'',profit_margin_percent:Number.isFinite(c.margin)?Number(c.margin.toFixed(2)):'',opportunity_score:c.score,data_coverage_percent:c.coverage,bsr_filter:num(p.bsr)>0&&num(p.bsr)<=200000?'PASS':(num(p.bsr)>200000?'REJECT':'REVIEW'),bsr_category:p.bsr_category||p.category||'',exact_match_confirmed:c.exact?'YES':'NO',resale_eligibility_verified:c.eligible?'YES':'NO',investment_ready:c.ready?'YES':'NO',risk_flags:c.warnings.join('; ')};});
  const qualified=rows.filter(p=>p.investment_ready==="YES"),rejected=rows.filter(p=>p.bsr_filter==="REJECT"),review=rows.filter(p=>p.investment_ready!=="YES"&&p.bsr_filter!=="REJECT");
  const summary=[{metric:"Products analyzed",value:products.length},{metric:"Exact matches verified",value:products.filter(p=>calc(p).exact).length},{metric:"Positive-profit products",value:products.filter(p=>calc(p).complete&&calc(p).profit>0).length},{metric:"Qualified opportunities",value:qualified.length},{metric:"Review required",value:review.length},{metric:"Rejected by BSR",value:rejected.length},{metric:"Data integrity",value:"Unknown fields are blank, never guessed."}];
  const risk=rows.map(p=>({sku:p.sku,title:p.title,asin:p.asin,upc:p.upc,bsr:p.bsr,bsr_category:p.bsr_category||p.category,bsr_filter:p.bsr_filter,match_status:p.match_status,match_confidence:p.match_confidence,brand_match:p.brand_match,size_match:p.size_match,pack_match:p.pack_match,ingredient_match:p.ingredient_match,eligibility:p.eligibility,hazmat_status:p.hazmat_status,expiration_status:p.expiration_status,listing_age_days:p.listing_age_days,offer_count:p.offer_count,new_seller_count:p.new_seller_count,fba_seller_count:p.fba_seller_count,fbm_seller_count:p.fbm_seller_count,price_90d_avg:p.price_90d_avg,lowest_price:p.lowest_price,return_rate:p.return_rate,risk_flags:p.risk_flags}));
