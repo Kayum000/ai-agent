@@ -20,14 +20,14 @@
 <div class="card"><div class="metric-label">Average ROI</div><div class="metric" id="mRoi">—</div><div class="metric-note">Only products with complete cost data</div></div>
 </section>
 <div class="layout"><section class="panel">
-<div class="panel-head"><div><h2>Product research inventory</h2><div class="panel-desc">Import Frontier products, then attach verified Amazon listing and fee data.</div></div><div class="actions"><button class="btn" id="templateBtn">CSV template</button><button class="btn" id="exportBtn">Export results</button></div></div>
-<div class="drop">Supplier catalog CSV (optional)<br><input id="csvFile" type="file" accept=".csv,text/csv"></div>
+<div class="panel-head"><div><h2>Product research inventory</h2><div class="panel-desc">Discover Frontier Co-op catalog products automatically, then research Amazon matches.</div></div><div class="actions"><button class="btn" id="templateBtn">CSV template</button><button class="btn" id="exportBtn">Export results</button></div></div>
+<div class="drop">Primary source: Frontier Co-op monthly specials + annual wholesale catalog<br><span class="note">The app will attempt to download and read the published Excel catalogs automatically. CSV remains an optional fallback.</span><br><input id="csvFile" type="file" accept=".csv,text/csv"></div>
 <div class="formgrid" style="margin-top:10px">
  <div class="field wide"><label>Or add product candidates manually (one per line: Product name | Wholesale cost | UPC | SKU | ASIN | Amazon price | Referral fee | FBA fee | BSR | Rating | Reviews | Offers | Eligibility)</label><textarea id="candidateInput" placeholder="Organic Turmeric Powder | 8.50 | 123456789012 | TUR-01 | B0XXXXXXXX | 24.99 | 3.75 | 4.25 | 85000 | 4.5 | 1200 | 5 | Verified allowed"></textarea><button class="btn" id="addCandidatesBtn" style="margin-top:7px">Add candidate products</button></div>
  <div class="field wide"><label>Merge Amazon Seller Central report CSV (export it yourself from Seller Central)</label><input id="amazonReportFile" type="file" accept=".csv,text/csv"></div>
 </div>
 <div class="note">Hybrid sources: supplier CSV/manual candidates + Seller Central report exports + optional Keepa enrichment. Amazon pages are not automatically scraped.</div>
-<div class="actions" style="margin-top:12px;align-items:center"><button class="btn primary" id="startResearchBtn" disabled>▶ Start automatic research</button><span class="note" id="researchStatus">Add supplier products or upload a CSV/report to enable research. Up to 500 products per run.</span></div>
+<div class="actions" style="margin-top:12px;align-items:center"><button class="btn primary" id="startResearchBtn">▶ Start automatic research</button><span class="note" id="researchStatus">One click: discover Frontier catalog products, then start Amazon research. Up to 500 products per run.</span></div>
 <div class="note" style="margin-top:6px">No API required: available imported/manual data will still be analyzed. Keepa is optional enrichment. Unknown values stay blank and cannot pass verification.</div>
 <div class="divider"></div>
 <div class="actions" style="margin-bottom:12px"><input id="filter" placeholder="Filter by product, brand, SKU or UPC…" style="max-width:360px"><select id="sort" style="max-width:190px"><option value="score">Sort: Opportunity score</option><option value="profit">Sort: Net profit</option><option value="roi">Sort: ROI</option><option value="name">Sort: Product name</option><option value="sales">Sort: Monthly sales</option><option value="rating">Sort: Rating</option></select></div>
@@ -156,9 +156,18 @@ $('exportBtn').addEventListener('click',()=>{
 });
 function download(name,text){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
 async function startAutomaticResearch(){
- if(!products.length)return;
- const btn=$('startResearchBtn'),status=$('researchStatus');btn.disabled=true;btn.textContent='Research running…';status.textContent='Submitting '+products.length+' products to the research worker…';
+ const btn=$('startResearchBtn'),status=$('researchStatus');btn.disabled=true;btn.textContent='Discovering Frontier products…';
  try{
+  if(!products.length){
+   status.textContent='Connecting to Frontier Co-op catalogs and downloading product data…';
+   const discovery=await fetch('/api/supplier/frontier/discover',{method:'POST'});
+   const found=await discovery.json();
+   if(!discovery.ok)throw new Error((found.error||'Frontier catalog discovery failed')+' '+(found.sources||[]).map(s=>s.source+': '+(s.error||s.products+' rows')).join(' | '));
+   products=found.products||[];draw();
+   status.textContent='Frontier discovery complete · '+found.count+' products · '+(found.sources||[]).map(s=>s.source+': '+s.products).join(' · ')+'. Starting Amazon research…';
+  }
+  if(!products.length)throw new Error('No supplier products were found.');
+  btn.textContent='Research running…';status.textContent='Submitting '+products.length+' products to Amazon research…';
   const start=await fetch('/api/research/run',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({products})});
   const payload=await start.json();if(!start.ok)throw new Error(payload.error||'Could not start research');
   status.textContent='Research job '+payload.jobId.slice(0,8)+' started · 0/'+payload.total;
@@ -174,12 +183,12 @@ async function startAutomaticResearch(){
    }else if(state.status==='failed')throw new Error(state.error||'Research failed');
   }
  }catch(e){status.textContent='Research stopped: '+e.message;alert('Research error: '+e.message);}
- finally{btn.disabled=!products.length;btn.textContent='▶ Start automatic research';}
+ finally{btn.disabled=false;btn.textContent='▶ Start automatic research';}
 }
 $('startResearchBtn').addEventListener('click',startAutomaticResearch);
 fetch('/api/health').then(r=>r.json()).then(d=>{
  if(d.ok){
-  document.querySelector('.status').textContent='● App online · Hybrid mode · '+(d.connectors.keepa?'Keepa optional source connected':'No-API research available');
+  document.querySelector('.status').textContent='● App online · Frontier discovery enabled · '+(d.connectors.keepa?'Keepa Amazon data connected':'Amazon enrichment needs Keepa key');
  }
 }).catch(()=>{});
 draw();
