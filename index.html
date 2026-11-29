@@ -23,7 +23,7 @@
 <div class="panel-head"><div><h2>Product research inventory</h2><div class="panel-desc">Import Frontier products, then attach verified Amazon listing and fee data.</div></div><div class="actions"><button class="btn" id="templateBtn">CSV template</button><button class="btn" id="exportBtn">Export results</button></div></div>
 <div class="drop">Supplier catalog CSV (optional)<br><input id="csvFile" type="file" accept=".csv,text/csv"></div>
 <div class="formgrid" style="margin-top:10px">
- <div class="field wide"><label>Or add product candidates manually (one per line: Product name | Wholesale cost | UPC | SKU | ASIN)</label><textarea id="candidateInput" placeholder="Organic Turmeric Powder | 8.50 | 123456789012 | TUR-01 | B0XXXXXXXX"></textarea><button class="btn" id="addCandidatesBtn" style="margin-top:7px">Add candidate products</button></div>
+ <div class="field wide"><label>Or add product candidates manually (one per line: Product name | Wholesale cost | UPC | SKU | ASIN | Amazon price | Referral fee | FBA fee | BSR | Rating | Reviews | Offers | Eligibility)</label><textarea id="candidateInput" placeholder="Organic Turmeric Powder | 8.50 | 123456789012 | TUR-01 | B0XXXXXXXX | 24.99 | 3.75 | 4.25 | 85000 | 4.5 | 1200 | 5 | Verified allowed"></textarea><button class="btn" id="addCandidatesBtn" style="margin-top:7px">Add candidate products</button></div>
  <div class="field wide"><label>Merge Amazon Seller Central report CSV (export it yourself from Seller Central)</label><input id="amazonReportFile" type="file" accept=".csv,text/csv"></div>
 </div>
 <div class="note">Hybrid sources: supplier CSV/manual candidates + Seller Central report exports + optional Keepa enrichment. Amazon pages are not automatically scraped.</div>
@@ -134,7 +134,7 @@ $('amazonReportFile').addEventListener('change',async e=>{
 });
 $('addCandidatesBtn').addEventListener('click',()=>{
  const raw=$('candidateInput').value.trim();if(!raw){alert('Paste at least one product line first.');return;}
- const added=raw.split(/\r?\n/).map(line=>line.split('|').map(x=>x.trim())).filter(x=>x[0]).map(x=>({title:x[0],wholesale_price:x[1]||"",upc:x[2]||"",sku:x[3]||"",asin:x[4]||"",data_sources:["Manual supplier candidate"],research_status:"PENDING"}));
+ const added=raw.split(/\r?\n/).map(line=>line.split('|').map(x=>x.trim())).filter(x=>x[0]).map(x=>({title:x[0],wholesale_price:x[1]||"",upc:x[2]||"",sku:x[3]||"",asin:x[4]||"",selling_price:x[5]||"",referral_fee:x[6]||"",fba_fee:x[7]||"",bsr:x[8]||"",rating:x[9]||"",review_count:x[10]||"",offer_count:x[11]||"",eligibility:x[12]||"",match_status:x[2]||x[4]?"Likely match — manual check":"",match_confidence:"",data_sources:["Manual supplier candidate"],research_status:"PENDING"}));
  products.push(...added);$('startResearchBtn').disabled=!products.length;$('researchStatus').textContent=added.length+' manual candidates added. Add Amazon report data if available, then start hybrid research.';$('candidateInput').value='';draw();
 });
 \n$('filter').addEventListener('input',draw);$('sort').addEventListener('change',draw);
