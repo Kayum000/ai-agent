@@ -137,7 +137,8 @@ $('addCandidatesBtn').addEventListener('click',()=>{
  const added=raw.split(/\r?\n/).map(line=>line.split('|').map(x=>x.trim())).filter(x=>x[0]).map(x=>({title:x[0],wholesale_price:x[1]||"",upc:x[2]||"",sku:x[3]||"",asin:x[4]||"",selling_price:x[5]||"",referral_fee:x[6]||"",fba_fee:x[7]||"",bsr:x[8]||"",rating:x[9]||"",review_count:x[10]||"",offer_count:x[11]||"",eligibility:x[12]||"",match_status:x[2]||x[4]?"Likely match — manual check":"",match_confidence:"",data_sources:["Manual supplier candidate"],research_status:"PENDING"}));
  products.push(...added);$('startResearchBtn').disabled=!products.length;$('researchStatus').textContent=added.length+' manual candidates added. Add Amazon report data if available, then start hybrid research.';$('candidateInput').value='';draw();
 });
-\n$('filter').addEventListener('input',draw);$('sort').addEventListener('change',draw);
+
+$('filter').addEventListener('input',draw);$('sort').addEventListener('change',draw);
 $('calcBtn').addEventListener('click',()=>{
  const p={title:$('pName').value,wholesale_price:$('buy').value,selling_price:$('sell').value,referral_fee:$('ref').value,fba_fee:$('fba').value,inbound_shipping:$('ship').value,prep_cost:$('prep').value,other_cost:$('extra').value,map_price:$('map').value,rating:$('rating').value,review_count:$('reviews').value,monthly_sales_estimate:$('monthlySales').value,sales_year:$('salesYear').value,offer_count:$('offers').value,new_seller_count:$('newSellers').value,buy_box_price:$('buyBox').value,price_90d_avg:$('avg90').value,bsr:$('bsr').value,bsr_category:$('bsrCategory').value,last_sale_date:$('lastSale').value,match_confidence:$('matchConfidence').value,match_status:$('matchStatus').value,eligibility:$('eligibility').value,specialRisk:$('specialRisk').value};
  const c=calc(p);if(!num(p.wholesale_price)||!num(p.selling_price)){$('result').textContent='Please enter wholesale cost and Amazon selling price.';return;}
