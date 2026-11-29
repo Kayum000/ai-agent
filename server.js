@@ -2,7 +2,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const XLSX = require("xlsx");
+
 const FRONTIER_SOURCES = [
  {name:"Frontier November Monthly Specials",url:process.env.FRONTIER_MONTHLY_CATALOG_URL||"https://frontiercoop.widen.net/content/n4k0wjzty3/original/FrontierCurrentPrices_2611.xlsx",kind:"monthly"},
  {name:"Frontier Annual Wholesale Catalog",url:process.env.FRONTIER_ANNUAL_CATALOG_URL||"https://frontiercoop.widen.net/content/ucjkk8rpql/original/Annual_Catalog_2611.xlsx",kind:"annual"}
@@ -31,11 +31,13 @@ const FRONTIER_FIELDS={
  category:["category","product_category","department","class"],
  weight_lb:["weight","weight_lb","ship_weight"],
  };
-function mapFrontierSheet(buffer,source){
- const wb=XLSX.read(buffer,{type:"buffer",cellDates:true});
+async function mapFrontierSheet(buffer,source){
+ const readExcelFile=(await import("read-excel-file/node")).default;
+ const sheets=await readExcelFile(buffer);
  const products=[];
- for(const sheetName of wb.SheetNames){
-  const rows=XLSX.utils.sheet_to_json(wb.Sheets[sheetName],{header:1,defval:"",raw:false});
+ for(const sheet of sheets){
+  const sheetName=sheet.sheet||"Sheet";
+  const rows=sheet.data||[];
   let headerAt=-1,headers=[],best=0;
   for(let i=0;i<Math.min(rows.length,25);i++){
    const h=rows[i].map(normHeader);let score=0;
@@ -72,7 +74,7 @@ async function discoverFrontier(){
    if(!response.ok)throw new Error("HTTP "+response.status);
    const buffer=Buffer.from(await response.arrayBuffer());
    if(buffer.length<1000)throw new Error("Downloaded file is too small to be a catalog");
-   const rows=mapFrontierSheet(buffer,source);
+   const rows=await mapFrontierSheet(buffer,source);
    sourceResults.push({source:source.name,status:"ok",bytes:buffer.length,products:rows.length});
    all.push(...rows);
   }catch(e){sourceResults.push({source:source.name,status:"unavailable",error:String(e.message||e)});}
