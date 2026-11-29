@@ -178,8 +178,7 @@ async function startAutomaticResearch(){
 $('startResearchBtn').addEventListener('click',startAutomaticResearch);
 fetch('/api/health').then(r=>r.json()).then(d=>{
  if(d.ok){
-  document.querySelector('.status').textContent='● App online · '+(d.connectors.keepa?'Keepa connected':'Keepa key needed');
-  if(!d.connectors.keepa)$('researchStatus').textContent='Keepa is not configured on Render yet. You can run a check, but Amazon enrichment will return REVIEW until the API key is added.';
+  document.querySelector('.status').textContent='● App online · Hybrid mode · '+(d.connectors.keepa?'Keepa optional source connected':'No-API research available');
  }
 }).catch(()=>{});
 draw();
