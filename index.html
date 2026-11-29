@@ -70,7 +70,7 @@
 </div>
 <div id="result" class="drop">Enter verified costs and fees to calculate profit.</div>
 <div class="notice">Fee estimates must come from your Seller Central / SP-API data. This calculator does not invent Amazon fees or sales volume.</div>
-<div class="divider"></div><h2>Connection status</h2>
+<div class="divider"></div><h2>Connect Amazon Seller Central</h2><p class="note">Amazon secure OAuth approval. Your email and password are entered only on Amazon—not in this app.</p><button class="btn primary" id="connectAmazonBtn" style="width:100%;margin:8px 0">Connect Amazon Seller Central ↗</button><div class="note" id="amazonConnectStatus">OAuth setup requires Amazon SP-API app credentials in Render.</div><div class="divider"></div><h2>Connection status</h2>
 <div class="source"><div><b>Frontier Co-op</b><br><span>Wholesale catalog & member pricing</span></div><span class="pill">CSV / manual</span></div>
 <div class="source"><div><b>Amazon Seller Central</b><br><span>Catalog, offers & fee estimates</span></div><span class="pill">Report import / optional API</span></div>
 <div class="source"><div><b>Product matching</b><br><span>UPC / GTIN / ASIN / title</span></div><span class="pill">Ready for data</span></div>
@@ -260,7 +260,9 @@ async function startAutomaticResearch(){
  finally{btn.disabled=false;btn.textContent='▶ Start automatic research';}
 }
 $('startResearchBtn').addEventListener('click',startAutomaticResearch);
+$('connectAmazonBtn').addEventListener('click',()=>{window.location.href='/api/amazon/connect';});
 fetch('/api/health').then(r=>r.json()).then(d=>{
+ if(d.connectors){$('amazonConnectStatus').textContent=d.connectors.amazonOAuthConfigured?'Amazon OAuth configured. Click Connect and approve access on Amazon.':'Setup needed: add SP_API_APP_ID, SP_API_CLIENT_ID, SP_API_CLIENT_SECRET and SP_API_REDIRECT_URI in Render Environment.';}
  if(d.ok){
   document.querySelector('.status').textContent='● App online · Frontier discovery enabled · '+(d.connectors.keepa?'Keepa Amazon data connected':'Amazon enrichment needs Keepa key');
  }
