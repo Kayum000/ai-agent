@@ -120,7 +120,7 @@ function calc(p){
  return{profit,roi,margin,fees,score,coverage,mapViolation,complete,missing,parts,warnings,exact,eligible,ready:complete&&coverage>=85&&exact&&eligible&&profit>0&&!mapViolation&&bsrPass&&demandVerified&&competitionVerified&&ratingVerified&&reviewsVerified&&priceHistoryVerified&&!p.identity_conflict};
 }
 function dedupeProducts(items){
- const out=[],seen=new Map(),norm=v=>String(v??"").trim().toUpperCase(),canonical=u=>{try{const x=new URL(String(u));return x.hostname.replace(/^www\\./,"")+x.pathname.replace(/\\/$/,"");}catch{return norm(u);}};
+ const out=[],seen=new Map(),norm=v=>String(v??"").trim().toUpperCase(),canonical=u=>{try{const x=new URL(String(u));const host=x.hostname.startsWith("www.")?x.hostname.slice(4):x.hostname;const pathname=x.pathname.endsWith("/")?x.pathname.slice(0,-1):x.pathname;return host+pathname;}catch{return norm(u);}};
  for(const p of items){
   const ids=[p.asin&&"ASIN:"+norm(p.asin),p.upc&&"UPC:"+norm(p.upc),p.sku&&"SKU:"+norm(p.sku),p.supplier_link&&"SUP:"+canonical(p.supplier_link)].filter(Boolean);
   let ix=-1;for(const id of ids){if(seen.has(id)){ix=seen.get(id);break;}}
@@ -132,7 +132,7 @@ function dedupeProducts(items){
     old.identity_conflict=true;old.match_status="UPC conflict — manual identity review required";old.match_confidence=0;
    }
    for(const [k,v] of Object.entries(p)){if((old[k]==null||old[k]==="")&&v!==""&&v!=null)old[k]=v;}
-   if(old.supplier_link&&/\\/search\\//i.test(old.supplier_link)&&p.supplier_link&&!/\\/search\\//i.test(p.supplier_link))old.supplier_link=p.supplier_link;
+   if(old.supplier_link&&old.supplier_link.includes("/search/")&&p.supplier_link&&!p.supplier_link.includes("/search/"))old.supplier_link=p.supplier_link;
   }
   for(const id of ids)seen.set(id,ix);
  }
