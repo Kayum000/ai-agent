@@ -22,6 +22,8 @@
 <div class="layout"><section class="panel">
 <div class="panel-head"><div><h2>Product research inventory</h2><div class="panel-desc">Import Frontier products, then attach verified Amazon listing and fee data.</div></div><div class="actions"><button class="btn" id="templateBtn">CSV template</button><button class="btn" id="exportBtn">Export results</button></div></div>
 <div class="drop">Import a Frontier Co-op product CSV (or your own spreadsheet saved as CSV)<br><input id="csvFile" type="file" accept=".csv,text/csv"></div>
+<div class="actions" style="margin-top:12px;align-items:center"><button class="btn primary" id="startResearchBtn" disabled>▶ Start automatic research</button><span class="note" id="researchStatus">Import a supplier CSV to enable research. Up to 500 products per run.</span></div>
+<div class="note" style="margin-top:6px">Automatic Amazon enrichment uses Keepa when KEEPA_API_KEY is configured on Render. Without it, products are marked REVIEW; no data is fabricated.</div>
 <div class="divider"></div>
 <div class="actions" style="margin-bottom:12px"><input id="filter" placeholder="Filter by product, brand, SKU or UPC…" style="max-width:360px"><select id="sort" style="max-width:190px"><option value="score">Sort: Opportunity score</option><option value="profit">Sort: Net profit</option><option value="roi">Sort: ROI</option><option value="name">Sort: Product name</option><option value="sales">Sort: Monthly sales</option><option value="rating">Sort: Rating</option></select></div>
 <div class="tablewrap"><table><thead><tr><th>Product / SKU</th><th>Rating / Reviews</th><th>BSR / Category</th><th>Monthly sales</th><th>Seller offers</th><th>Wholesale</th><th>Amazon</th><th>Net profit</th><th>ROI</th><th>Score / Coverage</th><th>Match / Risk</th></tr></thead><tbody id="rows"><tr><td colspan="11" class="empty">Import your Frontier CSV to begin product research.</td></tr></tbody></table></div>
@@ -100,7 +102,7 @@ function draw(){
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function parseCSV(text){const out=[];let row=[],cell='',quoted=false;for(let i=0;i<text.length;i++){const c=text[i],n=text[i+1];if(c==='"'&&quoted&&n==='"'){cell+='"';i++;}else if(c==='"'){quoted=!quoted;}else if(c===','&&!quoted){row.push(cell);cell='';}else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&n==='\n')i++;row.push(cell);if(row.some(x=>x.trim()))out.push(row);row=[];cell='';}else cell+=c;}row.push(cell);if(row.some(x=>x.trim()))out.push(row);const headers=(out.shift()||[]).map(x=>x.trim().toLowerCase().replace(/[ -]+/g,'_'));return out.map(r=>Object.fromEntries(headers.map((h,i)=>[h,(r[i]||'').trim()])));}
-$('csvFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const parsed=parseCSV(await f.text());products=parsed.map(p=>({...p,wholesale_price:num(p.wholesale_price),selling_price:num(p.selling_price),referral_fee:num(p.referral_fee),fba_fee:num(p.fba_fee),inbound_shipping:num(p.inbound_shipping),prep_cost:num(p.prep_cost),other_cost:num(p.other_cost)}));draw();}catch(err){alert('Could not read CSV: '+err.message);}});
+$('csvFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const parsed=parseCSV(await f.text());products=parsed.map(p=>({...p,wholesale_price:num(p.wholesale_price),selling_price:num(p.selling_price),referral_fee:num(p.referral_fee),fba_fee:num(p.fba_fee),inbound_shipping:num(p.inbound_shipping),prep_cost:num(p.prep_cost),other_cost:num(p.other_cost)}));$('startResearchBtn').disabled=!products.length;$('researchStatus').textContent=products.length+' products imported. Ready to start research.';draw();}catch(err){alert('Could not read CSV: '+err.message);}});
 $('filter').addEventListener('input',draw);$('sort').addEventListener('change',draw);
 $('calcBtn').addEventListener('click',()=>{
  const p={title:$('pName').value,wholesale_price:$('buy').value,selling_price:$('sell').value,referral_fee:$('ref').value,fba_fee:$('fba').value,inbound_shipping:$('ship').value,prep_cost:$('prep').value,other_cost:$('extra').value,map_price:$('map').value,rating:$('rating').value,review_count:$('reviews').value,monthly_sales_estimate:$('monthlySales').value,sales_year:$('salesYear').value,offer_count:$('offers').value,new_seller_count:$('newSellers').value,buy_box_price:$('buyBox').value,price_90d_avg:$('avg90').value,bsr:$('bsr').value,bsr_category:$('bsrCategory').value,last_sale_date:$('lastSale').value,match_confidence:$('matchConfidence').value,match_status:$('matchStatus').value,eligibility:$('eligibility').value,specialRisk:$('specialRisk').value};
@@ -117,6 +119,33 @@ $('exportBtn').addEventListener('click',()=>{
  else {const headers=Object.keys(rows[0]);const lines=[headers.join(',')].concat(rows.map(p=>headers.map(h=>'"'+String(p[h]??'').replace(/"/g,'""')+'"').join(',')));download('Wholesale2Amazon_Research.csv',lines.join('\n'));alert('Excel library unavailable; downloaded CSV which opens in Excel.');}
 });
 function download(name,text){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
-fetch('/api/health').then(r=>r.json()).then(d=>{if(d.ok)document.querySelector('.status').textContent='● App online'}).catch(()=>{});
+async function startAutomaticResearch(){
+ if(!products.length)return;
+ const btn=$('startResearchBtn'),status=$('researchStatus');btn.disabled=true;btn.textContent='Research running…';status.textContent='Submitting '+products.length+' products to the research worker…';
+ try{
+  const start=await fetch('/api/research/run',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({products})});
+  const payload=await start.json();if(!start.ok)throw new Error(payload.error||'Could not start research');
+  status.textContent='Research job '+payload.jobId.slice(0,8)+' started · 0/'+payload.total;
+  let done=false;
+  while(!done){
+   await new Promise(resolve=>setTimeout(resolve,1800));
+   const response=await fetch('/api/research/status/'+payload.jobId);const state=await response.json();if(!response.ok)throw new Error(state.error||'Research status unavailable');
+   status.textContent='Research '+state.status+' · '+state.completed+'/'+state.total+' products · '+(state.errors||0)+' errors';
+   if(state.status==='completed'){
+    products=state.results||products;draw();done=true;
+    const enriched=products.filter(p=>p.research_status==='ENRICHED').length;
+    status.textContent='Research complete · '+enriched+' enriched · '+(products.length-enriched)+' need review · Export results for Excel.';
+   }else if(state.status==='failed')throw new Error(state.error||'Research failed');
+  }
+ }catch(e){status.textContent='Research stopped: '+e.message;alert('Research error: '+e.message);}
+ finally{btn.disabled=!products.length;btn.textContent='▶ Start automatic research';}
+}
+$('startResearchBtn').addEventListener('click',startAutomaticResearch);
+fetch('/api/health').then(r=>r.json()).then(d=>{
+ if(d.ok){
+  document.querySelector('.status').textContent='● App online · '+(d.connectors.keepa?'Keepa connected':'Keepa key needed');
+  if(!d.connectors.keepa)$('researchStatus').textContent='Keepa is not configured on Render yet. You can run a check, but Amazon enrichment will return REVIEW until the API key is added.';
+ }
+}).catch(()=>{});
 draw();
 </script></body></html>
