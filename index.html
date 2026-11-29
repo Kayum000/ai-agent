@@ -36,7 +36,8 @@
 <div class="field"><label>New sellers count</label><input id="newSellers" type="number" min="0"></div>
 <div class="field"><label>Buy Box price ($)</label><input id="buyBox" type="number" min="0" step=".01"></div>
 <div class="field"><label>90-day average price ($)</label><input id="avg90" type="number" min="0" step=".01"></div>
-<div class="field"><label>Amazon BSR (maximum 200,000)</label><input id="bsr" type="number" min="1" max="2000000" placeholder="e.g. 85000"></div>\n<div class="field"><label>BSR category</label><input id="bsrCategory" placeholder="e.g. Grocery & Gourmet Food"></div>
+<div class="field"><label>Amazon BSR (maximum 200,000)</label><input id="bsr" type="number" min="1" max="2000000" placeholder="e.g. 85000"></div>
+<div class="field"><label>BSR category</label><input id="bsrCategory" placeholder="e.g. Grocery & Gourmet Food"></div>
 <div class="field"><label>Last sale date (if available)</label><input id="lastSale" type="date"></div>
 <div class="field"><label>Product match confidence (%)</label><input id="matchConfidence" type="number" min="0" max="100"></div>
 <div class="field"><label>Match status</label><select id="matchStatus"><option value="">Not checked</option><option>Exact UPC/GTIN + size + pack</option><option>Likely match — manual check</option><option>Similar only — not exact</option><option>Mismatch</option></select></div>
@@ -84,7 +85,8 @@ function calc(p){
  {name:"Resale / compliance",w:12,known:!!p.eligibility,score:p.eligibility==="Verified allowed"?100:p.eligibility==="Approval required"?35:0}
  ];
  const known=parts.filter(x=>x.known),coverage=known.reduce((a,x)=>a+x.w,0),score=coverage?Math.round(known.reduce((a,x)=>a+x.score*x.w,0)/coverage):0;
- const bsr=num(p.bsr),bsrKnown=p.bsr!==""&&p.bsr!=null&&bsr>0,bsrPass=bsrKnown&&bsr<=200000;\n const mapViolation=map>0&&sell<map,exact=p.match_status==="Exact UPC/GTIN + size + pack"&&confidence>=95,eligible=p.eligibility==="Verified allowed",warnings=[];
+ const bsr=num(p.bsr),bsrKnown=p.bsr!==""&&p.bsr!=null&&bsr>0,bsrPass=bsrKnown&&bsr<=200000;
+ const mapViolation=map>0&&sell<map,exact=p.match_status==="Exact UPC/GTIN + size + pack"&&confidence>=95,eligible=p.eligibility==="Verified allowed",warnings=[];
  if(!bsrKnown)warnings.push("BSR missing — REVIEW, not eligible");else if(!bsrPass)warnings.push("BSR above 200,000 — REJECT");if(!exact)warnings.push("Exact product identity not confirmed");if(!eligible)warnings.push("Resale eligibility not verified");if(p.specialRisk&&p.specialRisk!=="None identified")warnings.push("Special handling / compliance risk");if(num(p.new_seller_count)>0)warnings.push("New sellers present");if(offers>=10)warnings.push("High seller competition");if(rating>0&&rating<4)warnings.push("Low customer rating");if(mapViolation)warnings.push("Below MAP");
  return{profit,roi,margin,fees,score,coverage,mapViolation,complete:cost>0&&sell>0,parts,warnings,exact,eligible,ready:coverage>=85&&exact&&eligible&&profit>0&&!mapViolation&&bsrPass};
 }
