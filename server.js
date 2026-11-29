@@ -13,7 +13,7 @@ function latestRank(p){const ranks=p.salesRanks||{};let best=null;for(const [cat
 function currentStat(p,index){const v=p.stats?.current?.[index];return Number.isFinite(v)&&v>=0?v:null;}
 function price(v){return Number.isFinite(v)&&v>0?v/100:null;}
 async function keepaLookup(product){
- const key=process.env.KEEPA_API_KEY;if(!key)return {research_status:"REVIEW",research_note:"Keepa API key not configured",bsr_filter:"REVIEW"};
+ const key=process.env.KEEPA_API_KEY;if(!key){const bsr=Number(product.bsr)||null;return {research_status:"MANUAL_DATA",research_note:"No API used. Analyzed supplied supplier / Seller Central / manually verified data; missing fields remain REVIEW.",data_sources:product.data_sources||["User-provided data"],bsr_filter:bsr==null?"REVIEW":bsr<=200000?"PASS":"REJECT"};}
  const code=String(product.asin||product.upc||product.ean||"").trim();if(!code)return {research_status:"REVIEW",research_note:"ASIN, UPC or EAN required for Amazon lookup",bsr_filter:"REVIEW"};
  const params=new URLSearchParams({key,domain:"1",stats:"90",offers:"20",rating:"1",buybox:"1",history:"1"});
  params.set(/^[A-Z0-9]{10}$/i.test(code)?"asin":"code",code);
@@ -40,7 +40,7 @@ async function runResearch(job){
  job.status="running";job.startedAt=new Date().toISOString();
  for(let i=0;i<job.products.length;i++){
   const p=job.products[i];
-  try{const result=await keepaLookup(p);job.results[i]={...p,...result};}
+  try{const result=await keepaLookup(p);job.results[i]={...p,...result,data_sources:[...new Set([...(p.data_sources||[]),...(result.data_sources||[]),result.research_status==="ENRICHED"?"Keepa": "Hybrid analysis"])],last_researched_at:new Date().toISOString()};}
   catch(e){job.results[i]={...p,research_status:"ERROR",research_note:String(e.message||e),bsr_filter:"REVIEW"};job.errors++;}
   job.completed=i+1;job.updatedAt=new Date().toISOString();
  }
@@ -48,7 +48,7 @@ async function runResearch(job){
 }
 const server=http.createServer(async(req,res)=>{
  const pathname=decodeURIComponent((req.url||"/").split("?")[0]);
- if(req.method==="GET"&&pathname==="/api/health")return send(res,200,{ok:true,app:"Wholesale2Amazon Pro",version:"0.2.0",connectors:{keepa:!!process.env.KEEPA_API_KEY,frontier:"CSV import required",amazonSellerApi:!!(process.env.SP_API_REFRESH_TOKEN&&process.env.SP_API_CLIENT_ID&&process.env.SP_API_CLIENT_SECRET)},limits:{maxProducts:MAX_PRODUCTS}});
+ if(req.method==="GET"&&pathname==="/api/health")return send(res,200,{ok:true,app:"Wholesale2Amazon Pro",version:"0.3.0",mode:"hybrid",connectors:{keepa:!!process.env.KEEPA_API_KEY,frontier:"CSV, manual product entry or supplier data import",sellerCentral:"User-exported reports supported",amazonSellerApi:!!(process.env.SP_API_REFRESH_TOKEN&&process.env.SP_API_CLIENT_ID&&process.env.SP_API_CLIENT_SECRET),manualResearch:true},limits:{maxProducts:MAX_PRODUCTS}});
  if(req.method==="POST"&&pathname==="/api/research/run"){
   try{const body=await readBody(req);if(!Array.isArray(body.products)||!body.products.length)return send(res,400,{error:"Upload a non-empty product list first"});if(body.products.length>MAX_PRODUCTS)return send(res,400,{error:"Maximum "+MAX_PRODUCTS+" products per research run"});
    const id=randomUUID(),job={id,status:"queued",total:body.products.length,completed:0,errors:0,products:body.products,results:[],createdAt:new Date().toISOString()};jobs.set(id,job);runResearch(job).catch(e=>{job.status="failed";job.error=String(e.message||e);});return send(res,202,{jobId:id,status:job.status,total:job.total});
