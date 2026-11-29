@@ -74,7 +74,7 @@ const num=v=>Number.parseFloat(v)||0, money=v=>Number.isFinite(v)?'$'+v.toFixed(
 function calc(p){
  const cost=num(p.wholesale_price),sell=num(p.selling_price),fees=num(p.referral_fee)+num(p.fba_fee)+num(p.inbound_shipping)+num(p.prep_cost)+num(p.other_cost),profit=sell-cost-fees,roi=cost>0?profit/cost*100:NaN,margin=sell>0?profit/sell*100:NaN,map=num(p.map_price),rating=num(p.rating),reviews=num(p.review_count),sales=num(p.monthly_sales_estimate),offers=num(p.offer_count),confidence=num(p.match_confidence);
  const parts=[
- {name:"Unit economics",w:25,known:cost>0&&sell>0&&p.referral_fee!==""&&p.fba_fee!=="",score:cost>0&&sell>0?Math.max(0,Math.min(100,50+roi)):0},
+ {name:"Unit economics",w:25,known:cost>0&&sell>0&&p.referral_fee!=null&&p.referral_fee!==""&&p.fba_fee!=null&&p.fba_fee!=="",score:cost>0&&sell>0?Math.max(0,Math.min(100,50+roi)):0},
  {name:"Customer rating",w:8,known:p.rating!==""&&p.rating!=null,score:rating?rating/5*100:0},
  {name:"Review competition",w:7,known:p.review_count!==""&&p.review_count!=null,score:reviews<100?90:reviews<500?70:reviews<2000?45:20},
  {name:"Demand / sales",w:15,known:p.monthly_sales_estimate!==""&&p.monthly_sales_estimate!=null,score:sales>=300?100:sales>=100?80:sales>=30?60:sales>0?35:0},
