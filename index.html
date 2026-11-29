@@ -78,7 +78,7 @@
 </main>
 <script>
 const $=id=>document.getElementById(id); let products=[];
-const num=v=>{const n=Number(String(v??"").replace(/[$,%\s,]/g,""));return Number.isFinite(n)?n:0;}, money=v=>Number.isFinite(v)?'
+const num=v=>{const n=Number(String(v??"").replace(/[$,%\s,]/g,""));return Number.isFinite(n)?n:0;}, money=v=>Number.isFinite(v)?"$"+v.toFixed(2):"—";
 function calc(p){
  const cost=num(p.wholesale_price),sell=num(p.selling_price),fees=num(p.referral_fee)+num(p.fba_fee)+num(p.inbound_shipping)+num(p.prep_cost)+num(p.other_cost)+num(p.tax),profit=sell-cost-fees,roi=cost>0?profit/cost*100:NaN,margin=sell>0?profit/sell*100:NaN,map=num(p.map_price),rating=num(p.rating),reviews=num(p.review_count),sales=num(p.monthly_sales_estimate),offers=num(p.offer_count),confidence=num(p.match_confidence);
  const parts=[
