@@ -2,6 +2,11 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
+const XLSX = require("xlsx");
+const FRONTIER_SOURCES = [
+ {name:"Frontier November Monthly Specials",url:process.env.FRONTIER_MONTHLY_CATALOG_URL||"https://frontiercoop.widen.net/content/n4k0wjzty3/original/FrontierCurrentPrices_2611.xlsx",kind:"monthly"},
+ {name:"Frontier Annual Wholesale Catalog",url:process.env.FRONTIER_ANNUAL_CATALOG_URL||"https://frontiercoop.widen.net/content/ucjkk8rpql/original/Annual_Catalog_2611.xlsx",kind:"annual"}
+];
 const PORT = process.env.PORT || 10000;
 const ROOT = __dirname;
 const MIME = {".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json; charset=utf-8",".svg":"image/svg+xml"};
@@ -12,6 +17,71 @@ function readBody(req,limit=8*1024*1024){return new Promise((resolve,reject)=>{l
 function latestRank(p){const ranks=p.salesRanks||{};let best=null;for(const [category,history] of Object.entries(ranks)){if(!Array.isArray(history)||history.length<2)continue;const rank=Number(history[history.length-1]);if(rank>0&&(!best||rank<best.rank))best={rank,category};}return best;}
 function currentStat(p,index){const v=p.stats?.current?.[index];return Number.isFinite(v)&&v>=0?v:null;}
 function price(v){return Number.isFinite(v)&&v>0?v/100:null;}
+
+function normHeader(v){return String(v??"").toLowerCase().trim().replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"");}
+function cellText(v){if(v==null)return "";if(v instanceof Date)return v.toISOString().slice(0,10);return String(v).trim();}
+const FRONTIER_FIELDS={
+ sku:["sku","item_number","item_no","item_#","product_number","item"],
+ upc:["upc","upc_code","gtin","barcode","ean"],
+ title:["product_name","item_description","description","product_description","item_name","name","product"],
+ brand:["brand","brand_name","manufacturer"],
+ wholesale_price:["wholesale_price","your_price","unit_price","price","case_price","net_price","current_price","each_price"],
+ case_pack:["case_pack","pack","pack_size","units_per_case","case_quantity"],
+ map_price:["map","map_price","minimum_advertised_price"],
+ category:["category","product_category","department","class"],
+ weight_lb:["weight","weight_lb","ship_weight"],
+ };
+function mapFrontierSheet(buffer,source){
+ const wb=XLSX.read(buffer,{type:"buffer",cellDates:true});
+ const products=[];
+ for(const sheetName of wb.SheetNames){
+  const rows=XLSX.utils.sheet_to_json(wb.Sheets[sheetName],{header:1,defval:"",raw:false});
+  let headerAt=-1,headers=[],best=0;
+  for(let i=0;i<Math.min(rows.length,25);i++){
+   const h=rows[i].map(normHeader);let score=0;
+   for(const aliases of Object.values(FRONTIER_FIELDS))if(aliases.some(a=>h.includes(normHeader(a))))score++;
+   if(score>best){best=score;headerAt=i;headers=h;}
+  }
+  if(headerAt<0||best<2)continue;
+  for(const row of rows.slice(headerAt+1)){
+   if(!row||!row.some(v=>String(v??"").trim()))continue;
+   const raw=Object.fromEntries(headers.map((h,i)=>[h,cellText(row[i])]));
+   const p={};
+   for(const [field,aliases] of Object.entries(FRONTIER_FIELDS)){
+    const key=aliases.map(normHeader).find(a=>raw[a]!==undefined&&raw[a]!=="");
+    if(key)p[field]=raw[key];
+   }
+   if(!p.title&&!p.sku&&!p.upc)continue;
+   p.wholesale_price=Number(String(p.wholesale_price||"").replace(/[$,]/g,""))||"";
+   p.data_sources=["Frontier Co-op "+source.kind+" catalog"];
+   p.supplier_source=source.name;
+   p.supplier_sheet=sheetName;
+   p.data_as_of=source.kind==="monthly"?"November 2026 specials":"Annual catalog as of November 2026";
+   p.research_status="PENDING";
+   if(!p.upc&&!p.sku)continue;
+   products.push(p);
+  }
+ }
+ return products;
+}
+async function discoverFrontier(){
+ const all=[],sourceResults=[];
+ for(const source of FRONTIER_SOURCES){
+  try{
+   const response=await fetch(source.url,{headers:{accept:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream,*/*","user-agent":"Wholesale2Amazon-Pro/1.0"}});
+   if(!response.ok)throw new Error("HTTP "+response.status);
+   const buffer=Buffer.from(await response.arrayBuffer());
+   if(buffer.length<1000)throw new Error("Downloaded file is too small to be a catalog");
+   const rows=mapFrontierSheet(buffer,source);
+   sourceResults.push({source:source.name,status:"ok",bytes:buffer.length,products:rows.length});
+   all.push(...rows);
+  }catch(e){sourceResults.push({source:source.name,status:"unavailable",error:String(e.message||e)});}
+ }
+ const seen=new Set(),unique=[];
+ for(const p of all){const key=String(p.upc||p.sku||p.title).toLowerCase();if(!seen.has(key)){seen.add(key);unique.push(p);}}
+ return {products:unique,sources:sourceResults};
+}
+
 async function keepaLookup(product){
  const key=process.env.KEEPA_API_KEY;if(!key){const bsr=Number(product.bsr)||null;return {research_status:"MANUAL_DATA",research_note:"No API used. Analyzed supplied supplier / Seller Central / manually verified data; missing fields remain REVIEW.",data_sources:product.data_sources||["User-provided data"],bsr_filter:bsr==null?"REVIEW":bsr<=200000?"PASS":"REJECT"};}
  const code=String(product.asin||product.upc||product.ean||"").trim();if(!code)return {research_status:"REVIEW",research_note:"ASIN, UPC or EAN required for Amazon lookup",bsr_filter:"REVIEW"};
@@ -48,7 +118,10 @@ async function runResearch(job){
 }
 const server=http.createServer(async(req,res)=>{
  const pathname=decodeURIComponent((req.url||"/").split("?")[0]);
- if(req.method==="GET"&&pathname==="/api/health")return send(res,200,{ok:true,app:"Wholesale2Amazon Pro",version:"0.3.0",mode:"hybrid",connectors:{keepa:!!process.env.KEEPA_API_KEY,frontier:"CSV, manual product entry or supplier data import",sellerCentral:"User-exported reports supported",amazonSellerApi:!!(process.env.SP_API_REFRESH_TOKEN&&process.env.SP_API_CLIENT_ID&&process.env.SP_API_CLIENT_SECRET),manualResearch:true},limits:{maxProducts:MAX_PRODUCTS}});
+ if(req.method==="GET"&&pathname==="/api/health")return send(res,200,{ok:true,app:"Wholesale2Amazon Pro",version:"0.3.0",mode:"hybrid",connectors:{keepa:!!process.env.KEEPA_API_KEY,frontier:"Frontier public Widen catalog discovery + CSV/manual fallback",sellerCentral:"User-exported reports supported",amazonSellerApi:!!(process.env.SP_API_REFRESH_TOKEN&&process.env.SP_API_CLIENT_ID&&process.env.SP_API_CLIENT_SECRET),manualResearch:true},limits:{maxProducts:MAX_PRODUCTS}});
+ if(req.method==="POST"&&pathname==="/api/supplier/frontier/discover"){
+  try{const found=await discoverFrontier();if(!found.products.length)return send(res,502,{error:"Frontier catalog files could not be read or contained no recognizable product rows.",sources:found.sources});return send(res,200,{supplier:"Frontier Co-op",count:found.products.length,sources:found.sources,products:found.products.slice(0,MAX_PRODUCTS),truncated:found.products.length>MAX_PRODUCTS});}catch(e){return send(res,502,{error:"Frontier discovery failed: "+String(e.message||e)});}
+ }
  if(req.method==="POST"&&pathname==="/api/research/run"){
   try{const body=await readBody(req);if(!Array.isArray(body.products)||!body.products.length)return send(res,400,{error:"Upload a non-empty product list first"});if(body.products.length>MAX_PRODUCTS)return send(res,400,{error:"Maximum "+MAX_PRODUCTS+" products per research run"});
    const id=randomUUID(),job={id,status:"queued",total:body.products.length,completed:0,errors:0,products:body.products,results:[],createdAt:new Date().toISOString()};jobs.set(id,job);runResearch(job).catch(e=>{job.status="failed";job.error=String(e.message||e);});return send(res,202,{jobId:id,status:job.status,total:job.total});
