@@ -16,8 +16,8 @@
 <section class="grid">
 <div class="card"><div class="metric-label">Products imported</div><div class="metric" id="mProducts">0</div><div class="metric-note">From your Frontier catalog file</div></div>
 <div class="card"><div class="metric-label">Amazon matches</div><div class="metric" id="mMatches">0</div><div class="metric-note">ASIN / UPC / title confirmed by you</div></div>
-<div class="card"><div class="metric-label">Positive known-cost estimate</div><div class="metric" id="mProfitable">0</div><div class="metric-note">May exclude missing FBA / other fees</div></div>
-<div class="card"><div class="metric-label">Average ROI</div><div class="metric" id="mRoi">—</div><div class="metric-note">Only products with complete cost data</div></div><div class="card"><div class="metric-label">Total estimated profit</div><div class="metric" id="mTotalProfit">—</div><div class="metric-note">Known costs × entered quantity; missing fees excluded</div></div>
+<div class="card"><div class="metric-label">Qualified profitable products</div><div class="metric" id="mProfitable">0</div><div class="metric-note">All required costs entered and research checks passed</div></div>
+<div class="card"><div class="metric-label">Average ROI</div><div class="metric" id="mRoi">—</div><div class="metric-note">Only products with complete cost data</div></div><div class="card"><div class="metric-label">Total estimated profit</div><div class="metric" id="mTotalProfit">—</div><div class="metric-note">Fully verified net profit × entered quantity</div></div>
 </section>
 <div class="layout"><section class="panel">
 <div class="panel-head"><div><h2>Product research inventory</h2><div class="panel-desc">Discover Frontier Co-op catalog products automatically, then research Amazon matches.</div></div><div class="actions"><button class="btn" id="templateBtn">CSV template</button><button class="btn" id="exportBtn">Export results</button></div></div>
@@ -31,7 +31,7 @@
 <div class="note" style="margin-top:6px">No API required: available imported/manual data will still be analyzed. Keepa is optional enrichment. Unknown values stay blank and cannot pass verification.</div>
 <div class="divider"></div>
 <div class="actions" style="margin-bottom:12px"><input id="filter" placeholder="Filter by product, brand, SKU or UPC…" style="max-width:360px"><select id="sort" style="max-width:190px"><option value="score">Sort: Opportunity score</option><option value="profit">Sort: Net profit</option><option value="roi">Sort: ROI</option><option value="name">Sort: Product name</option><option value="sales">Sort: Monthly sales</option><option value="rating">Sort: Rating</option></select></div>
-<div class="tablewrap"><table><thead><tr><th>Product / SKU</th><th>Rating / Reviews</th><th>BSR / Category</th><th>Monthly sales</th><th>Seller offers</th><th>Buy price</th><th>Sell price</th><th>Estimated profit before missing fees / unit · total</th><th>ROI</th><th>Score / Coverage</th><th>Match / Risk</th></tr></thead><tbody id="rows"><tr><td colspan="11" class="empty">Import your Frontier CSV to begin product research.</td></tr></tbody></table></div>
+<div class="tablewrap"><table><thead><tr><th>Product / SKU</th><th>Rating / Reviews</th><th>BSR / Category</th><th>Monthly sales</th><th>Seller offers</th><th>Buy price</th><th>Sell price</th><th>Verified net profit / unit · total</th><th>ROI</th><th>Score / Coverage</th><th>Match / Risk</th></tr></thead><tbody id="rows"><tr><td colspan="11" class="empty">Import your Frontier CSV to begin product research.</td></tr></tbody></table></div>
 <p class="note">CSV import supports identity, ratings, reviews, sales estimates/date, BSR, seller counts, new sellers, price history, exact-match evidence, eligibility, restrictions and fees. Unknown values remain blank—not invented.</p>
 <div class="divider"></div><h2>Deep research checklist</h2><div class="panel-desc">Not investment-ready until identity, demand, competition and compliance evidence are checked.</div>
 <div class="formgrid" style="margin-top:12px">
@@ -125,7 +125,7 @@ function draw(){
  const q=$('filter').value.toLowerCase(),sort=$('sort').value;let list=products.filter(p=>[p.title,p.brand,p.sku,p.upc,p.asin].join(' ').toLowerCase().includes(q));
  list.sort((a,b)=>{const x=calc(a),y=calc(b);return sort==='profit'?y.profit-x.profit:sort==='roi'?(y.roi||-Infinity)-(x.roi||-Infinity):sort==='name'?String(a.title).localeCompare(String(b.title)):sort==='sales'?num(b.monthly_sales_estimate)-num(a.monthly_sales_estimate):sort==='rating'?num(b.rating)-num(a.rating):y.score-x.score;});
  $('rows').innerHTML=list.length?list.map(p=>{const c=calc(p),name=esc(p.title||'Untitled product'),status=num(p.bsr)>200000?'<span class="pill bad">REJECT · BSR &gt; 200k</span>':!c.bsrPass?'<span class="pill warn">REVIEW · BSR missing</span>':c.ready?'<span class="pill good">Research passed</span>':c.warnings.length?'<span class="pill warn">'+esc(c.warnings[0])+'</span>':'<span class="pill warn">Incomplete data</span>';
- return '<tr><td><b>'+name+'</b><br><span class="sub">'+esc(p.brand||'')+' · '+esc(p.sku||p.upc||p.asin||'No ID')+'</span><br>'+(p.amazon_link?'<a target="_blank" rel="noopener" href="'+esc(p.amazon_link)+'" style="color:var(--blue)">Amazon ↗</a> ':'')+(p.supplier_link?'<a target="_blank" rel="noopener" href="'+esc(p.supplier_link)+'" style="color:var(--green)">Supplier ↗</a>':'')+'</td><td>'+(p.rating||'—')+' ★ / '+(p.review_count||'—')+'</td><td>'+(p.bsr||'—')+'<br><span class="sub">'+esc(p.bsr_category||p.category||'Category unknown')+'</span></td><td>'+(p.monthly_sales_estimate||'—')+'<br><span class="sub">'+esc(p.sales_year||p.data_as_of||'No date')+'</span></td><td>'+(p.offer_count??'—')+' total · '+(p.new_seller_count??'—')+' new</td><td>'+money(num(p.wholesale_price))+'</td><td>'+money(num(p.selling_price))+'</td><td style="color:'+(c.complete?(c.profit>0?'var(--green)':'var(--red)'):'var(--amber)')+'">'+(c.complete?money(c.profit)+' / '+(num(p.quantity)>0?money(c.profit*num(p.quantity))+' total':'Qty not entered'):'INCOMPLETE — no profit shown')+'<br><span class="sub">'+(c.complete?'All required costs entered':'Missing: '+esc(c.missing.join(', ')))+'</span></td><td>'+(Number.isFinite(c.roi)?c.roi.toFixed(1)+'%':'—')+'</td><td><b>'+c.score+'</b>/100<br><span class="sub">'+c.coverage+'% data</span></td><td>'+status+'<br><span class="sub">'+esc(p.match_status||'Match unchecked')+'</span></td></tr>';}).join(''):'<tr><td colspan="11" class="empty">No matching products. Import a CSV or clear the filter.</td></tr>';
+ return '<tr><td><b>'+name+'</b><br><span class="sub">'+esc(p.brand||'')+' · '+esc(p.sku||p.upc||p.asin||'No ID')+'</span><br>'+(p.amazon_link?'<a target="_blank" rel="noopener" href="'+esc(p.amazon_link)+'" style="color:var(--blue)">Amazon ↗</a> ':'')+(p.supplier_link?'<a target="_blank" rel="noopener" href="'+esc(p.supplier_link)+'" style="color:var(--green)">Supplier ↗</a>':'')+'</td><td>'+(p.rating||'—')+' ★ / '+(p.review_count||'—')+'</td><td>'+(p.bsr||'—')+'<br><span class="sub">'+esc(p.bsr_category||p.category||'Category unknown')+'</span></td><td>'+(p.monthly_sales_estimate||'—')+'<br><span class="sub">'+esc(p.sales_year||p.data_as_of||'No date')+'</span></td><td>'+(p.offer_count??'—')+' total · '+(p.new_seller_count??'—')+' new</td><td>'+(p.wholesale_price==null||p.wholesale_price===''?'—':money(num(p.wholesale_price)))+'</td><td>'+(p.selling_price==null||p.selling_price===''?'—':money(num(p.selling_price)))+'</td><td style="color:'+(c.complete?(c.profit>0?'var(--green)':'var(--red)'):'var(--amber)')+'">'+(c.complete?money(c.profit)+' / '+(num(p.quantity)>0?money(c.profit*num(p.quantity))+' total':'Qty not entered'):'INCOMPLETE — no profit shown')+'<br><span class="sub">'+(c.complete?'All required costs entered':'Missing: '+esc(c.missing.join(', ')))+'</span></td><td>'+(Number.isFinite(c.roi)?c.roi.toFixed(1)+'%':'—')+'</td><td><b>'+c.score+'</b>/100<br><span class="sub">'+c.coverage+'% data</span></td><td>'+status+'<br><span class="sub">'+esc(p.match_status||'Match unchecked')+'</span></td></tr>';}).join(''):'<tr><td colspan="11" class="empty">No matching products. Import a CSV or clear the filter.</td></tr>';
  $('mProducts').textContent=products.length;$('mMatches').textContent=products.filter(p=>p.match_status==="Exact UPC/GTIN + size + pack"&&num(p.match_confidence)>=95).length;$('mProfitable').textContent=products.filter(p=>calc(p).ready&&calc(p).profit>0).length;
  const rois=products.map(calc).filter(c=>Number.isFinite(c.roi));$('mRoi').textContent=rois.length?(rois.reduce((s,c)=>s+c.roi,0)/rois.length).toFixed(1)+'%':'—';
  const total=products.reduce((sum,p)=>{const c=calc(p);return sum+(c.complete&&num(p.quantity)>0?c.profit*num(p.quantity):0);},0);$('mTotalProfit').textContent=money(total);
@@ -205,148 +205,6 @@ $('exportBtn').addEventListener('click',()=>{
  const rows=products.map(p=>{const c=calc(p);return {...p,profit_basis:c.complete?"Calculated from all required entered cost components":"INCOMPLETE — missing "+c.missing.join("; "),net_profit:c.complete?Number(c.profit.toFixed(2)):'',total_profit:c.complete&&num(p.quantity)>0?Number((c.profit*num(p.quantity)).toFixed(2)):'',roi_percent:Number.isFinite(c.roi)?Number(c.roi.toFixed(2)):'',profit_margin_percent:Number.isFinite(c.margin)?Number(c.margin.toFixed(2)):'',opportunity_score:c.score,data_coverage_percent:c.coverage,bsr_filter:num(p.bsr)>0&&num(p.bsr)<=200000?'PASS':(num(p.bsr)>200000?'REJECT':'REVIEW'),bsr_category:p.bsr_category||p.category||'',exact_match_confirmed:c.exact?'YES':'NO',resale_eligibility_verified:c.eligible?'YES':'NO',investment_ready:c.ready?'YES':'NO',risk_flags:c.warnings.join('; ')};});
  const qualified=rows.filter(p=>p.investment_ready==="YES"),rejected=rows.filter(p=>p.bsr_filter==="REJECT"),review=rows.filter(p=>p.investment_ready!=="YES"&&p.bsr_filter!=="REJECT");
  const summary=[{metric:"Products analyzed",value:products.length},{metric:"Exact matches verified",value:products.filter(p=>calc(p).exact).length},{metric:"Positive known-cost estimates",value:products.filter(p=>calc(p).complete&&calc(p).profit>0).length},{metric:"Qualified opportunities",value:qualified.length},{metric:"Review required",value:review.length},{metric:"Rejected by BSR",value:rejected.length},{metric:"Data integrity",value:"Unknown fields are blank, never guessed."}];
- const risk=rows.map(p=>({sku:p.sku,title:p.title,asin:p.asin,upc:p.upc,bsr:p.bsr,bsr_category:p.bsr_category||p.category,bsr_filter:p.bsr_filter,match_status:p.match_status,match_confidence:p.match_confidence,brand_match:p.brand_match,size_match:p.size_match,pack_match:p.pack_match,ingredient_match:p.ingredient_match,eligibility:p.eligibility,hazmat_status:p.hazmat_status,expiration_status:p.expiration_status,listing_age_days:p.listing_age_days,offer_count:p.offer_count,new_seller_count:p.new_seller_count,fba_seller_count:p.fba_seller_count,fbm_seller_count:p.fbm_seller_count,price_90d_avg:p.price_90d_avg,lowest_price:p.lowest_price,return_rate:p.return_rate,risk_flags:p.risk_flags}));
- if(window.XLSX){const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(summary),"Executive Summary");XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(qualified),"Qualified Opportunities");XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(review),"Review Required");XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rejected),"Rejected");XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"All Product Research");XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(risk),"Match & Risk Audit");XLSX.writeFile(wb,"Wholesale2Amazon_Research.xlsx");}
- else {const headers=Object.keys(rows[0]);const lines=[headers.join(',')].concat(rows.map(p=>headers.map(h=>'"'+String(p[h]??'').replace(/"/g,'""')+'"').join(',')));download('Wholesale2Amazon_Research.csv',lines.join('\n'));alert('Excel library unavailable; downloaded CSV which opens in Excel.');}
-});
-function download(name,text){const a=document.createElement('a'),url=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.href=url;a.download=name;a.click();URL.revokeObjectURL(url);}
-async function startAutomaticResearch(){
- const btn=$('startResearchBtn'),status=$('researchStatus');btn.disabled=true;btn.textContent='Discovering Frontier products…';
- try{
-  if(!products.length){
-   status.textContent='Connecting to Frontier Co-op catalogs and downloading product data…';
-   const discovery=await fetch('/api/supplier/frontier/discover',{method:'POST'});
-   const found=await discovery.json();
-   if(!discovery.ok)throw new Error((found.error||'Frontier catalog discovery failed')+' '+(found.sources||[]).map(s=>s.source+': '+(s.error||s.products+' rows')).join(' | '));
-   products=found.products||[];draw();
-   status.textContent='Frontier discovery complete · '+found.count+' products · '+(found.sources||[]).map(s=>s.source+': '+s.products).join(' · ')+'. Starting Amazon research…';
-  }
-  if(!products.length)throw new Error('No supplier products were found.');
-  btn.textContent='Research running…';status.textContent='Submitting '+products.length+' products to Amazon research…';
-  const start=await fetch('/api/research/run',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({products})});
-  const payload=await start.json();if(!start.ok)throw new Error(payload.error||'Could not start research');
-  status.textContent='Research job '+payload.jobId.slice(0,8)+' started · 0/'+payload.total;
-  let done=false;
-  while(!done){
-   await new Promise(resolve=>setTimeout(resolve,1800));
-   const response=await fetch('/api/research/status/'+payload.jobId);const state=await response.json();if(!response.ok)throw new Error(state.error||'Research status unavailable');
-   status.textContent='Hybrid analysis '+state.status+' · '+state.completed+'/'+state.total+' products · '+(state.errors||0)+' errors';
-   if(state.status==='completed'){
-    products=state.results||products;draw();done=true;
-    const enriched=products.filter(p=>p.research_status==='ENRICHED').length;
-    const ready=products.filter(p=>calc(p).ready).length;status.textContent='Research complete · '+enriched+' Keepa-enriched · '+ready+' qualified · '+(products.length-ready)+' review/reject · Export Excel.';
-   }else if(state.status==='failed')throw new Error(state.error||'Research failed');
-  }
- }catch(e){status.textContent='Research stopped: '+e.message;alert('Research error: '+e.message);}
- finally{btn.disabled=false;btn.textContent='▶ Start automatic research';}
-}
-$('startResearchBtn').addEventListener('click',startAutomaticResearch);
-fetch('/api/health').then(r=>r.json()).then(d=>{
- if(d.ok){
-  document.querySelector('.status').textContent='● App online · Frontier discovery enabled · '+(d.connectors.keepa?'Keepa Amazon data connected':'Amazon enrichment needs Keepa key');
- }
-}).catch(()=>{});
-draw();
-</script></body></html>
-+v.toFixed(2):'—';
-function calc(p){
- const cost=num(p.wholesale_price),sell=num(p.selling_price),fees=num(p.referral_fee)+num(p.fba_fee)+num(p.inbound_shipping)+num(p.prep_cost)+num(p.other_cost)+num(p.tax),profit=sell-cost-fees,roi=cost>0?profit/cost*100:NaN,margin=sell>0?profit/sell*100:NaN,map=num(p.map_price),rating=num(p.rating),reviews=num(p.review_count),sales=num(p.monthly_sales_estimate),offers=num(p.offer_count),confidence=num(p.match_confidence);
- const parts=[
- {name:"Unit economics",w:25,known:cost>0&&sell>0&&p.referral_fee!=null&&p.referral_fee!==""&&p.fba_fee!=null&&p.fba_fee!=="",score:cost>0&&sell>0?Math.max(0,Math.min(100,50+roi)):0},
- {name:"Customer rating",w:8,known:p.rating!==""&&p.rating!=null,score:rating?rating/5*100:0},
- {name:"Review competition",w:7,known:p.review_count!==""&&p.review_count!=null,score:reviews<100?90:reviews<500?70:reviews<2000?45:20},
- {name:"Demand / sales",w:15,known:p.monthly_sales_estimate!==""&&p.monthly_sales_estimate!=null,score:sales>=300?100:sales>=100?80:sales>=30?60:sales>0?35:0},
- {name:"Seller competition",w:12,known:p.offer_count!==""&&p.offer_count!=null,score:offers<=3?95:offers<=8?75:offers<=15?50:20},
- {name:"Exact product match",w:13,known:p.match_confidence!==""&&p.match_confidence!=null,score:confidence},
- {name:"Price stability",w:8,known:num(p.price_90d_avg)>0&&sell>0,score:num(p.price_90d_avg)>0?Math.max(0,100-Math.abs(sell-num(p.price_90d_avg))/num(p.price_90d_avg)*250):0},
- {name:"Resale / compliance",w:12,known:!!p.eligibility,score:p.eligibility==="Verified allowed"?100:p.eligibility==="Approval required"?35:0}
- ];
- const known=parts.filter(x=>x.known),coverage=known.reduce((a,x)=>a+x.w,0),score=coverage?Math.round(known.reduce((a,x)=>a+x.score*x.w,0)/coverage):0;
- const bsr=num(p.bsr),bsrKnown=p.bsr!==""&&p.bsr!=null&&bsr>0,bsrPass=bsrKnown&&bsr<=200000;
- const mapViolation=map>0&&sell<map,exact=p.match_status==="Exact UPC/GTIN + size + pack"&&confidence>=95,eligible=p.eligibility==="Verified allowed",warnings=[];
- if(!bsrKnown)warnings.push("BSR missing — REVIEW, not eligible");else if(!bsrPass)warnings.push("BSR above 200,000 — REJECT");if(!exact)warnings.push("Exact product identity not confirmed");if(!eligible)warnings.push("Resale eligibility not verified");if(p.specialRisk&&p.specialRisk!=="None identified")warnings.push("Special handling / compliance risk");if(num(p.new_seller_count)>0)warnings.push("New sellers present");if(offers>=10)warnings.push("High seller competition");if(rating>0&&rating<4)warnings.push("Low customer rating");if(mapViolation)warnings.push("Below MAP");
- return{profit,roi,margin,fees,score,coverage,mapViolation,complete:cost>0&&sell>0,parts,warnings,exact,eligible,ready:coverage>=85&&exact&&eligible&&profit>0&&!mapViolation&&bsrPass};
-}
-function draw(){
- const q=$('filter').value.toLowerCase(),sort=$('sort').value;let list=products.filter(p=>[p.title,p.brand,p.sku,p.upc,p.asin].join(' ').toLowerCase().includes(q));
- list.sort((a,b)=>{const x=calc(a),y=calc(b);return sort==='profit'?y.profit-x.profit:sort==='roi'?(y.roi||-Infinity)-(x.roi||-Infinity):sort==='name'?String(a.title).localeCompare(String(b.title)):sort==='sales'?num(b.monthly_sales_estimate)-num(a.monthly_sales_estimate):sort==='rating'?num(b.rating)-num(a.rating):y.score-x.score;});
- $('rows').innerHTML=list.length?list.map(p=>{const c=calc(p),name=esc(p.title||'Untitled product'),status=num(p.bsr)>200000?'<span class="pill bad">REJECT · BSR &gt; 200k</span>':!c.bsrPass?'<span class="pill warn">REVIEW · BSR missing</span>':c.ready?'<span class="pill good">Research passed</span>':c.warnings.length?'<span class="pill warn">'+esc(c.warnings[0])+'</span>':'<span class="pill warn">Incomplete data</span>';
- return '<tr><td><b>'+name+'</b><br><span class="sub">'+esc(p.brand||'')+' · '+esc(p.sku||p.upc||p.asin||'No ID')+'</span><br>'+(p.amazon_link?'<a target="_blank" rel="noopener" href="'+esc(p.amazon_link)+'" style="color:var(--blue)">Amazon ↗</a> ':'')+(p.supplier_link?'<a target="_blank" rel="noopener" href="'+esc(p.supplier_link)+'" style="color:var(--green)">Supplier ↗</a>':'')+'</td><td>'+(p.rating||'—')+' ★ / '+(p.review_count||'—')+'</td><td>'+(p.bsr||'—')+'<br><span class="sub">'+esc(p.bsr_category||p.category||'Category unknown')+'</span></td><td>'+(p.monthly_sales_estimate||'—')+'<br><span class="sub">'+esc(p.sales_year||p.data_as_of||'No date')+'</span></td><td>'+(p.offer_count??'—')+' total · '+(p.new_seller_count??'—')+' new</td><td>'+money(num(p.wholesale_price))+'</td><td>'+money(num(p.selling_price))+'</td><td style="color:'+(c.profit>0?'var(--green)':'var(--red)')+'">'+(c.complete?money(c.profit):'—')+'</td><td>'+(Number.isFinite(c.roi)?c.roi.toFixed(1)+'%':'—')+'</td><td><b>'+c.score+'</b>/100<br><span class="sub">'+c.coverage+'% data</span></td><td>'+status+'<br><span class="sub">'+esc(p.match_status||'Match unchecked')+'</span></td></tr>';}).join(''):'<tr><td colspan="11" class="empty">No matching products. Import a CSV or clear the filter.</td></tr>';
- $('mProducts').textContent=products.length;$('mMatches').textContent=products.filter(p=>p.match_status==="Exact UPC/GTIN + size + pack"&&num(p.match_confidence)>=95).length;$('mProfitable').textContent=products.filter(p=>calc(p).ready).length;
- const rois=products.map(calc).filter(c=>Number.isFinite(c.roi));$('mRoi').textContent=rois.length?(rois.reduce((s,c)=>s+c.roi,0)/rois.length).toFixed(1)+'%':'—';
-}
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function parseCSV(text){const out=[];let row=[],cell='',quoted=false;for(let i=0;i<text.length;i++){const c=text[i],n=text[i+1];if(c==='"'&&quoted&&n==='"'){cell+='"';i++;}else if(c==='"'){quoted=!quoted;}else if(c===','&&!quoted){row.push(cell);cell='';}else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&n==='\n')i++;row.push(cell);if(row.some(x=>x.trim()))out.push(row);row=[];cell='';}else cell+=c;}row.push(cell);if(row.some(x=>x.trim()))out.push(row);const headers=(out.shift()||[]).map(x=>x.trim().toLowerCase().replace(/[ -]+/g,'_'));return out.map(r=>Object.fromEntries(headers.map((h,i)=>[h,(r[i]||'').trim()])));}
-function importAkibWorkbook(buffer){
- const book=XLSX.read(buffer,{type:'array',cellDates:true});
- const sheet=book.Sheets['Product Research']||book.Sheets[book.SheetNames[0]];
- const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,raw:true,defval:''});
- const rows=matrix.slice(2).filter(r=>r.some(v=>v!==''&&v!=null));
- return rows.map(r=>{
-  const upc=String(r[1]??'').trim(),asin=String(r[2]??'').trim();
-  const sold=num(r[5]),cost=num(r[6]),amazonFee=typeof r[7]==='number'?r[7]:(sold*.15),ship=num(r[8]),tax=num(r[9]);
-  const supplierLink=String(r[13]??'').trim(),amazonLink=String(r[12]??'').trim();
-  const title=supplierLink?decodeURIComponent((supplierLink.split('/').pop()||'').replace(/-/g,' ')):('ASIN '+asin);
-  return {title,upc,asin,status:String(r[3]??'').trim(),quantity:r[4]??'',selling_price:sold||'',wholesale_price:cost||'',referral_fee:amazonFee||'',fba_fee:'',inbound_shipping:ship||'',tax:tax||'',net_profit:(sold||cost)?sold-cost-amazonFee-ship-tax:'',roi_percent:cost>0?(sold-cost-amazonFee-ship-tax)/cost*100:'',amazon_link:amazonLink,supplier_link:supplierLink,batch_tag:String(r[0]??'').trim(),research_note:String(r[14]??'').trim(),product_notes:String(r[15]??'').trim(),match_status:asin?'ASIN supplied — verify listing identity':'',data_sources:['Akib Product Research workbook'],research_status:'PENDING'};
- }).filter(p=>p.upc||p.asin||p.supplier_link);
-}
-$('csvFile').addEventListener('change',async e=>{
- const f=e.target.files[0];if(!f)return;
- try{
-  if(/\.xlsx?$|\.xls$/i.test(f.name)){
-   if(!window.XLSX)throw new Error('Excel reader library did not load');
-   products=importAkibWorkbook(await f.arrayBuffer());
-  }else{
-   const parsed=parseCSV(await f.text());
-   products=parsed.map(p=>({...p,wholesale_price:num(p.wholesale_price),selling_price:num(p.selling_price),referral_fee:num(p.referral_fee),fba_fee:num(p.fba_fee),inbound_shipping:num(p.inbound_shipping),prep_cost:num(p.prep_cost),other_cost:num(p.other_cost)}));
-  }
-  $('startResearchBtn').disabled=!products.length;
-  $('researchStatus').textContent=products.length+' products imported from '+f.name+'. Akib columns and links mapped; start research when ready.';
-  draw();
- }catch(err){alert('Could not read product file: '+err.message);}
-});
-
-function mergeAmazonReport(reportRows){
- const aliases={asin:["asin","amazon_asin"],upc:["upc","upc_code"],ean:["ean","ean_code"],sku:["sku","seller_sku","merchant_sku"],title:["title","product_name","item_name"],brand:["brand","brand_name"],bsr:["bsr","sales_rank","sales-rank","rank"],bsr_category:["bsr_category","category","product_group","product-group"],rating:["rating","star_rating"],review_count:["review_count","reviews","total_reviews"],offer_count:["offer_count","total_offers","number_of_sellers"],buy_box_price:["buy_box_price","buy-box-price","buybox_price"],selling_price:["selling_price","price","your_price","item_price"],monthly_sales_estimate:["monthly_sales_estimate","estimated_monthly_sales"],new_seller_count:["new_seller_count"],fba_seller_count:["fba_seller_count"],fbm_seller_count:["fbm_seller_count"]};
- const val=(row,names)=>{for(const n of names){if(row[n]!=null&&String(row[n]).trim()!=="")return row[n];}return "";};
- const norm=v=>String(v||"").trim().toUpperCase();
- let merged=0,added=0;
- for(const row of reportRows){
-  const mapped={};for(const [field,names] of Object.entries(aliases)){const v=val(row,names);if(v!=="")mapped[field]=v;}
-  const keys=["asin","upc","ean","sku"].map(k=>norm(mapped[k])).filter(Boolean);
-  if(!keys.length)continue;
-  let target=products.find(p=>["asin","upc","ean","sku"].some(k=>keys.includes(norm(p[k]))));
-  if(!target){target={...mapped,wholesale_price:"",data_sources:[]};products.push(target);added++;}
-  else {for(const [k,v] of Object.entries(mapped)){if((target[k]==null||target[k]==="")&&v!=="")target[k]=v;}merged++;}
-  target.data_sources=[...new Set([...(target.data_sources||[]),"Seller Central report import"])];
-  target.seller_report_imported_at=new Date().toISOString();
-  if(!target.data_as_of)target.data_as_of=row.data_as_of||row.report_date||"Seller report import date not supplied";
- }
- return {merged,added};
-}
-$('amazonReportFile').addEventListener('change',async e=>{
- const f=e.target.files[0];if(!f)return;
- try{const rows=parseCSV(await f.text()),result=mergeAmazonReport(rows);$('startResearchBtn').disabled=!products.length;$('researchStatus').textContent='Seller Central report merged · '+result.merged+' matched · '+result.added+' new rows. Review missing fields before research.';draw();}
- catch(err){alert('Could not read Seller Central report: '+err.message);}
-});
-$('addCandidatesBtn').addEventListener('click',()=>{
- const raw=$('candidateInput').value.trim();if(!raw){alert('Paste at least one product line first.');return;}
- const added=raw.split(/\r?\n/).map(line=>line.split('|').map(x=>x.trim())).filter(x=>x[0]).map(x=>({title:x[0],wholesale_price:x[1]||"",upc:x[2]||"",sku:x[3]||"",asin:x[4]||"",selling_price:x[5]||"",referral_fee:x[6]||"",fba_fee:x[7]||"",bsr:x[8]||"",rating:x[9]||"",review_count:x[10]||"",offer_count:x[11]||"",eligibility:x[12]||"",match_status:x[2]||x[4]?"Likely match — manual check":"",match_confidence:"",data_sources:["Manual supplier candidate"],research_status:"PENDING"}));
- products.push(...added);$('startResearchBtn').disabled=!products.length;$('researchStatus').textContent=added.length+' manual candidates added. Add Amazon report data if available, then start hybrid research.';$('candidateInput').value='';draw();
-});
-
-$('filter').addEventListener('input',draw);$('sort').addEventListener('change',draw);
-$('calcBtn').addEventListener('click',()=>{
- const p={title:$('pName').value,wholesale_price:$('buy').value,selling_price:$('sell').value,referral_fee:$('ref').value,fba_fee:$('fba').value,inbound_shipping:$('ship').value,prep_cost:$('prep').value,other_cost:$('extra').value,map_price:$('map').value,rating:$('rating').value,review_count:$('reviews').value,monthly_sales_estimate:$('monthlySales').value,sales_year:$('salesYear').value,offer_count:$('offers').value,new_seller_count:$('newSellers').value,buy_box_price:$('buyBox').value,price_90d_avg:$('avg90').value,bsr:$('bsr').value,bsr_category:$('bsrCategory').value,last_sale_date:$('lastSale').value,match_confidence:$('matchConfidence').value,match_status:$('matchStatus').value,eligibility:$('eligibility').value,specialRisk:$('specialRisk').value};
- const c=calc(p);if(!num(p.wholesale_price)||!num(p.selling_price)){$('result').textContent='Please enter wholesale cost and Amazon selling price.';return;}
- $('result').innerHTML='<div style="text-align:left"><div class="sub">Estimated net profit / unit</div><div class="metric" style="color:'+(c.profit>=0?'var(--green)':'var(--red)')+'">'+money(c.profit)+'</div><div class="divider"></div><div class="source"><b>ROI / margin</b><b>'+c.roi.toFixed(1)+'% / '+c.margin.toFixed(1)+'%</b></div><div class="source"><b>Opportunity score</b><b class="score">'+c.score+'/100</b></div><div class="source"><b>Evidence coverage</b><b>'+c.coverage+'%</b></div><div class="source"><b>Rating / reviews</b><b>'+(p.rating||'—')+'★ / '+(p.review_count||'—')+'</b></div><div class="source"><b>BSR / category</b><b>'+(p.bsr||'—')+' / '+esc(p.bsr_category||'—')+'</b></div><div class="source"><b>Monthly sales / sales date</b><b>'+(p.monthly_sales_estimate||'—')+' / '+(p.sales_year||'—')+'</b></div><div class="source"><b>Total offers / new sellers</b><b>'+(p.offer_count||'—')+' / '+(p.new_seller_count||'—')+'</b></div><div class="divider"></div><b>Research warnings</b><ul>'+((c.warnings.length?c.warnings:['No warning from supplied fields']).map(w=>'<li>'+esc(w)+'</li>').join(''))+'</ul><span class="pill '+(c.ready?'good':'warn')+'">'+(num(p.bsr)>200000?'REJECT — BSR over 200,000':(!c.bsrPass?'REVIEW — BSR required':(c.ready?'Ready for human review':'Not investment-ready — more evidence required')))+'</span></div>';
-});
-$('templateBtn').addEventListener('click',()=>download('frontier_amazon_template.csv','sku,title,brand,upc,bsr,bsr_category,category,wholesale_price,case_pack,map_price,weight_lb,asin,selling_price,referral_fee,fba_fee,inbound_shipping,prep_cost,other_cost\n'));
-$('exportBtn').addEventListener('click',()=>{
- if(!products.length){alert('Import products first.');return;}
- const rows=products.map(p=>{const c=calc(p);return {...p,net_profit:c.complete?Number(c.profit.toFixed(2)):'',roi_percent:Number.isFinite(c.roi)?Number(c.roi.toFixed(2)):'',profit_margin_percent:Number.isFinite(c.margin)?Number(c.margin.toFixed(2)):'',opportunity_score:c.score,data_coverage_percent:c.coverage,bsr_filter:num(p.bsr)>0&&num(p.bsr)<=200000?'PASS':(num(p.bsr)>200000?'REJECT':'REVIEW'),bsr_category:p.bsr_category||p.category||'',exact_match_confirmed:c.exact?'YES':'NO',resale_eligibility_verified:c.eligible?'YES':'NO',investment_ready:c.ready?'YES':'NO',risk_flags:c.warnings.join('; ')};});
- const qualified=rows.filter(p=>p.investment_ready==="YES"),rejected=rows.filter(p=>p.bsr_filter==="REJECT"),review=rows.filter(p=>p.investment_ready!=="YES"&&p.bsr_filter!=="REJECT");
- const summary=[{metric:"Products analyzed",value:products.length},{metric:"Exact matches verified",value:products.filter(p=>calc(p).exact).length},{metric:"Positive-profit products",value:products.filter(p=>calc(p).complete&&calc(p).profit>0).length},{metric:"Qualified opportunities",value:qualified.length},{metric:"Review required",value:review.length},{metric:"Rejected by BSR",value:rejected.length},{metric:"Data integrity",value:"Unknown fields are blank, never guessed."}];
  const risk=rows.map(p=>({sku:p.sku,title:p.title,asin:p.asin,upc:p.upc,bsr:p.bsr,bsr_category:p.bsr_category||p.category,bsr_filter:p.bsr_filter,match_status:p.match_status,match_confidence:p.match_confidence,brand_match:p.brand_match,size_match:p.size_match,pack_match:p.pack_match,ingredient_match:p.ingredient_match,eligibility:p.eligibility,hazmat_status:p.hazmat_status,expiration_status:p.expiration_status,listing_age_days:p.listing_age_days,offer_count:p.offer_count,new_seller_count:p.new_seller_count,fba_seller_count:p.fba_seller_count,fbm_seller_count:p.fbm_seller_count,price_90d_avg:p.price_90d_avg,lowest_price:p.lowest_price,return_rate:p.return_rate,risk_flags:p.risk_flags}));
  if(window.XLSX){const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(summary),"Executive Summary");XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(qualified),"Qualified Opportunities");XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(review),"Review Required");XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rejected),"Rejected");XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows),"All Product Research");XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(risk),"Match & Risk Audit");XLSX.writeFile(wb,"Wholesale2Amazon_Research.xlsx");}
  else {const headers=Object.keys(rows[0]);const lines=[headers.join(',')].concat(rows.map(p=>headers.map(h=>'"'+String(p[h]??'').replace(/"/g,'""')+'"').join(',')));download('Wholesale2Amazon_Research.csv',lines.join('\n'));alert('Excel library unavailable; downloaded CSV which opens in Excel.');}
