@@ -21,7 +21,7 @@
 </section>
 <div class="layout"><section class="panel">
 <div class="panel-head"><div><h2>Product research inventory</h2><div class="panel-desc">Discover Frontier Co-op catalog products automatically, then research Amazon matches.</div></div><div class="actions"><button class="btn" id="templateBtn">CSV template</button><button class="btn" id="exportBtn">Export results</button></div></div>
-<div class="drop">Primary source: Frontier Co-op monthly specials + annual wholesale catalog<br><span class="note">The app will attempt to download and read the published Excel catalogs automatically. CSV remains an optional fallback.</span><br><input id="csvFile" type="file" accept=".csv,text/csv"></div>
+<div class="drop">Primary input: Akib Product Research Excel / Google Sheet format<br><span class="note">Import the workbook directly. UPC, ASIN, status, quantity, prices, fees, profit, ROI and both product links are mapped from the original columns.</span><br><input id="csvFile" type="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"> <a href="https://docs.google.com/spreadsheets/d/1LwQw17l2aIRoTcAQAKlbwZJwPomJXJvk/edit?gid=1312087401#gid=1312087401" target="_blank" rel="noopener" style="color:var(--blue);margin-left:8px">Open Akib Product Research Sheet ↗</a></div>
 <div class="formgrid" style="margin-top:10px">
  <div class="field wide"><label>Or add product candidates manually (one per line: Product name | Wholesale cost | UPC | SKU | ASIN | Amazon price | Referral fee | FBA fee | BSR | Rating | Reviews | Offers | Eligibility)</label><textarea id="candidateInput" placeholder="Organic Turmeric Powder | 8.50 | 123456789012 | TUR-01 | B0XXXXXXXX | 24.99 | 3.75 | 4.25 | 85000 | 4.5 | 1200 | 5 | Verified allowed"></textarea><button class="btn" id="addCandidatesBtn" style="margin-top:7px">Add candidate products</button></div>
  <div class="field wide"><label>Merge Amazon Seller Central report CSV (export it yourself from Seller Central)</label><input id="amazonReportFile" type="file" accept=".csv,text/csv"></div>
@@ -107,7 +107,34 @@ function draw(){
 }
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function parseCSV(text){const out=[];let row=[],cell='',quoted=false;for(let i=0;i<text.length;i++){const c=text[i],n=text[i+1];if(c==='"'&&quoted&&n==='"'){cell+='"';i++;}else if(c==='"'){quoted=!quoted;}else if(c===','&&!quoted){row.push(cell);cell='';}else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&n==='\n')i++;row.push(cell);if(row.some(x=>x.trim()))out.push(row);row=[];cell='';}else cell+=c;}row.push(cell);if(row.some(x=>x.trim()))out.push(row);const headers=(out.shift()||[]).map(x=>x.trim().toLowerCase().replace(/[ -]+/g,'_'));return out.map(r=>Object.fromEntries(headers.map((h,i)=>[h,(r[i]||'').trim()])));}
-$('csvFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const parsed=parseCSV(await f.text());products=parsed.map(p=>({...p,wholesale_price:num(p.wholesale_price),selling_price:num(p.selling_price),referral_fee:num(p.referral_fee),fba_fee:num(p.fba_fee),inbound_shipping:num(p.inbound_shipping),prep_cost:num(p.prep_cost),other_cost:num(p.other_cost)}));$('startResearchBtn').disabled=!products.length;$('researchStatus').textContent=products.length+' products imported. Ready to start research.';draw();}catch(err){alert('Could not read CSV: '+err.message);}});
+function importAkibWorkbook(buffer){
+ const book=XLSX.read(buffer,{type:'array',cellDates:true});
+ const sheet=book.Sheets['Product Research']||book.Sheets[book.SheetNames[0]];
+ const matrix=XLSX.utils.sheet_to_json(sheet,{header:1,raw:true,defval:''});
+ const rows=matrix.slice(2).filter(r=>r.some(v=>v!==''&&v!=null));
+ return rows.map(r=>{
+  const upc=String(r[1]??'').trim(),asin=String(r[2]??'').trim();
+  const sold=num(r[5]),cost=num(r[6]),amazonFee=typeof r[7]==='number'?r[7]:(sold*.15),ship=num(r[8]),tax=num(r[9]);
+  const supplierLink=String(r[13]??'').trim(),amazonLink=String(r[12]??'').trim();
+  const title=supplierLink?decodeURIComponent((supplierLink.split('/').pop()||'').replace(/-/g,' ')):('ASIN '+asin);
+  return {title,upc,asin,status:String(r[3]??'').trim(),quantity:r[4]??'',selling_price:sold||'',wholesale_price:cost||'',referral_fee:amazonFee||'',fba_fee:'',inbound_shipping:ship||'',tax:tax||'',net_profit:(sold||cost)?sold-cost-amazonFee-ship-tax:'',roi_percent:cost>0?(sold-cost-amazonFee-ship-tax)/cost*100:'',amazon_link:amazonLink,supplier_link:supplierLink,batch_tag:String(r[0]??'').trim(),research_note:String(r[14]??'').trim(),product_notes:String(r[15]??'').trim(),match_status:asin?'ASIN supplied — verify listing identity':'',data_sources:['Akib Product Research workbook'],research_status:'PENDING'};
+ }).filter(p=>p.upc||p.asin||p.supplier_link);
+}
+$('csvFile').addEventListener('change',async e=>{
+ const f=e.target.files[0];if(!f)return;
+ try{
+  if(/\.xlsx?$|\.xls$/i.test(f.name)){
+   if(!window.XLSX)throw new Error('Excel reader library did not load');
+   products=importAkibWorkbook(await f.arrayBuffer());
+  }else{
+   const parsed=parseCSV(await f.text());
+   products=parsed.map(p=>({...p,wholesale_price:num(p.wholesale_price),selling_price:num(p.selling_price),referral_fee:num(p.referral_fee),fba_fee:num(p.fba_fee),inbound_shipping:num(p.inbound_shipping),prep_cost:num(p.prep_cost),other_cost:num(p.other_cost)}));
+  }
+  $('startResearchBtn').disabled=!products.length;
+  $('researchStatus').textContent=products.length+' products imported from '+f.name+'. Akib columns and links mapped; start research when ready.';
+  draw();
+ }catch(err){alert('Could not read product file: '+err.message);}
+});
 
 function mergeAmazonReport(reportRows){
  const aliases={asin:["asin","amazon_asin"],upc:["upc","upc_code"],ean:["ean","ean_code"],sku:["sku","seller_sku","merchant_sku"],title:["title","product_name","item_name"],brand:["brand","brand_name"],bsr:["bsr","sales_rank","sales-rank","rank"],bsr_category:["bsr_category","category","product_group","product-group"],rating:["rating","star_rating"],review_count:["review_count","reviews","total_reviews"],offer_count:["offer_count","total_offers","number_of_sellers"],buy_box_price:["buy_box_price","buy-box-price","buybox_price"],selling_price:["selling_price","price","your_price","item_price"],monthly_sales_estimate:["monthly_sales_estimate","estimated_monthly_sales"],new_seller_count:["new_seller_count"],fba_seller_count:["fba_seller_count"],fbm_seller_count:["fbm_seller_count"]};
