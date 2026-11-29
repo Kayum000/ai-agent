@@ -4,7 +4,7 @@ const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 
 const FRONTIER_SOURCES = [
- {name:"Frontier November Monthly Specials",url:process.env.FRONTIER_MONTHLY_CATALOG_URL||"https://frontiercoop.widen.net/content/n4k0wjzty3/original/FrontierCurrentPrices_2611.xlsx",kind:"monthly"},
+ {name:"Frontier December Monthly Price List",url:process.env.FRONTIER_MONTHLY_CATALOG_URL||"https://frontiercoop.widen.net/content/gidx3tdpj8/original/FrontierCurrentPrices_2612.xlsx",kind:"monthly"},
  {name:"Frontier Annual Wholesale Catalog",url:process.env.FRONTIER_ANNUAL_CATALOG_URL||"https://frontiercoop.widen.net/content/ucjkk8rpql/original/Annual_Catalog_2611.xlsx",kind:"annual"}
 ];
 const PORT = process.env.PORT || 10000;
@@ -12,6 +12,22 @@ const ROOT = __dirname;
 const MIME = {".html":"text/html; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json; charset=utf-8",".svg":"image/svg+xml"};
 const jobs = new Map();
 const MAX_PRODUCTS = 500;
+const requestWindows = new Map();
+const RATE_WINDOW_MS = 60_000;
+function rateLimit(req,res,limit){
+ const key=(req.socket.remoteAddress||"unknown")+":"+req.url.split("?")[0],now=Date.now();
+ let entry=requestWindows.get(key);
+ if(!entry||now-entry.started>=RATE_WINDOW_MS){entry={started:now,count:0};requestWindows.set(key,entry);}
+ entry.count++;
+ if(entry.count>limit){res.setHeader("retry-after",String(Math.ceil((RATE_WINDOW_MS-(now-entry.started))/1000)));send(res,429,{error:"Too many requests. Please wait one minute and retry."});return false;}
+ if(requestWindows.size>5000){for(const [k,v] of requestWindows)if(now-v.started>RATE_WINDOW_MS)requestWindows.delete(k);}
+ return true;
+}
+function pruneJobs(){
+ const cutoff=Date.now()-2*60*60*1000;
+ for(const [id,job] of jobs)if(new Date(job.updatedAt||job.createdAt||0).getTime()<cutoff)jobs.delete(id);
+ while(jobs.size>50)jobs.delete(jobs.keys().next().value);
+}
 function send(res,status,data){res.writeHead(status,{"content-type":"application/json; charset=utf-8","cache-control":"no-store"});res.end(JSON.stringify(data));}
 function readBody(req,limit=8*1024*1024){return new Promise((resolve,reject)=>{let body="",size=0;req.on("data",chunk=>{size+=chunk.length;if(size>limit){reject(new Error("Request body too large"));req.destroy();return;}body+=chunk;});req.on("end",()=>{try{resolve(JSON.parse(body||"{}"));}catch{reject(new Error("Invalid JSON body"));}});req.on("error",reject);});}
 function latestRank(p){const ranks=p.salesRanks||{};let best=null;for(const [category,history] of Object.entries(ranks)){if(!Array.isArray(history)||history.length<2)continue;const rank=Number(history[history.length-1]);if(rank>0&&(!best||rank<best.rank))best={rank,category};}return best;}
@@ -58,7 +74,7 @@ async function mapFrontierSheet(buffer,source){
    p.data_sources=["Frontier Co-op "+source.kind+" catalog"];
    p.supplier_source=source.name;
    p.supplier_sheet=sheetName;
-   p.data_as_of=source.kind==="monthly"?"November 2026 specials":"Annual catalog as of November 2026";
+   p.data_as_of=source.kind==="monthly"?"December 2026 price list":"Annual catalog as of November 2026";
    p.research_status="PENDING";
    if(!p.upc&&!p.sku)continue;
    products.push(p);
@@ -70,7 +86,7 @@ async function discoverFrontier(){
  const all=[],sourceResults=[];
  for(const source of FRONTIER_SOURCES){
   try{
-   const response=await fetch(source.url,{headers:{accept:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream,*/*","user-agent":"Wholesale2Amazon-Pro/1.0"}});
+   const response=await fetch(source.url,{headers:{accept:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/octet-stream,*/*","user-agent":"Wholesale2Amazon-Pro/1.0"},signal:AbortSignal.timeout(30000)});
    if(!response.ok)throw new Error("HTTP "+response.status);
    const buffer=Buffer.from(await response.arrayBuffer());
    if(buffer.length<1000)throw new Error("Downloaded file is too small to be a catalog");
@@ -122,15 +138,19 @@ const server=http.createServer(async(req,res)=>{
  const pathname=decodeURIComponent((req.url||"/").split("?")[0]);
  if(req.method==="GET"&&pathname==="/api/health")return send(res,200,{ok:true,app:"Wholesale2Amazon Pro",version:"0.3.0",mode:"hybrid",connectors:{keepa:!!process.env.KEEPA_API_KEY,frontier:"Frontier public Widen catalog discovery + CSV/manual fallback",sellerCentral:"User-exported reports supported",amazonSellerApi:!!(process.env.SP_API_REFRESH_TOKEN&&process.env.SP_API_CLIENT_ID&&process.env.SP_API_CLIENT_SECRET),manualResearch:true},limits:{maxProducts:MAX_PRODUCTS}});
  if(req.method==="POST"&&pathname==="/api/supplier/frontier/discover"){
+  if(!rateLimit(req,res,5))return;
   try{const found=await discoverFrontier();if(!found.products.length)return send(res,502,{error:"Frontier catalog files could not be read or contained no recognizable product rows.",sources:found.sources});return send(res,200,{supplier:"Frontier Co-op",count:found.products.length,sources:found.sources,products:found.products.slice(0,MAX_PRODUCTS),truncated:found.products.length>MAX_PRODUCTS});}catch(e){return send(res,502,{error:"Frontier discovery failed: "+String(e.message||e)});}
  }
  if(req.method==="POST"&&pathname==="/api/research/run"){
+  if(!rateLimit(req,res,10))return;
+  pruneJobs();
   try{const body=await readBody(req);if(!Array.isArray(body.products)||!body.products.length)return send(res,400,{error:"Upload a non-empty product list first"});if(body.products.length>MAX_PRODUCTS)return send(res,400,{error:"Maximum "+MAX_PRODUCTS+" products per research run"});
-   const id=randomUUID(),job={id,status:"queued",total:body.products.length,completed:0,errors:0,products:body.products,results:[],createdAt:new Date().toISOString()};jobs.set(id,job);runResearch(job).catch(e=>{job.status="failed";job.error=String(e.message||e);});return send(res,202,{jobId:id,status:job.status,total:job.total});
+   const id=randomUUID(),job={id,status:"queued",total:body.products.length,completed:0,errors:0,products:body.products,results:[],createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};jobs.set(id,job);runResearch(job).catch(e=>{job.status="failed";job.error=String(e.message||e);});return send(res,202,{jobId:id,status:job.status,total:job.total});
   }catch(e){return send(res,400,{error:e.message});}
  }
  if(req.method==="GET"&&pathname.startsWith("/api/research/status/")){
-  const id=pathname.split("/").pop(),job=jobs.get(id);if(!job)return send(res,404,{error:"Research job not found; in-memory jobs reset on server restart"});return send(res,200,{jobId:id,status:job.status,total:job.total,completed:job.completed,errors:job.errors,results:job.status==="completed"?job.results:undefined,error:job.error});
+  pruneJobs();
+  const id=pathname.split("/").pop(),job=jobs.get(id);if(!job)return send(res,404,{error:"Research job expired or server restarted; run the research again"});return send(res,200,{jobId:id,status:job.status,total:job.total,completed:job.completed,errors:job.errors,results:job.status==="completed"?job.results:undefined,error:job.error});
  }
  const requested=pathname==="/"?"index.html":pathname.replace(/^\/+/, "");
  const file=path.resolve(ROOT,requested);if(!file.startsWith(ROOT+path.sep)&&file!==path.join(ROOT,"index.html")){res.writeHead(403);return res.end("Forbidden");}
