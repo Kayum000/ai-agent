@@ -13,6 +13,12 @@ const MIME = {".html":"text/html; charset=utf-8",".js":"text/javascript; charset
 const jobs = new Map();
 const MAX_PRODUCTS = 500;
 const requestWindows = new Map();
+
+const amazonOAuthStates = new Map();
+function pruneOAuthStates(){const now=Date.now();for(const [k,v] of amazonOAuthStates)if(now-v>600000)amazonOAuthStates.delete(k);}
+function safeHtml(v){return String(v??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function amazonResultPage(title,body){return "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><meta name='referrer' content='no-referrer'><title>"+title+"</title><style>body{font:16px system-ui;background:#0b1020;color:#edf3ff;max-width:760px;margin:8vh auto;padding:24px}main{background:#131b2e;border:1px solid #26334d;border-radius:16px;padding:24px}textarea{width:100%;min-height:130px;background:#0d1628;color:#edf3ff;padding:12px;box-sizing:border-box}p{color:#b8c6dc;line-height:1.6}.warn{color:#f2bd62}</style></head><body><main><h2>"+title+"</h2>"+body+"</main></body></html>";}
+
 const RATE_WINDOW_MS = 60_000;
 function rateLimit(req,res,limit){
  const key=(req.socket.remoteAddress||"unknown")+":"+req.url.split("?")[0],now=Date.now();
@@ -136,7 +142,36 @@ async function runResearch(job){
 }
 const server=http.createServer(async(req,res)=>{
  const pathname=decodeURIComponent((req.url||"/").split("?")[0]);
- if(req.method==="GET"&&pathname==="/api/health")return send(res,200,{ok:true,app:"Wholesale2Amazon Pro",version:"0.3.0",mode:"hybrid",connectors:{keepa:!!process.env.KEEPA_API_KEY,frontier:"Frontier public Widen catalog discovery + CSV/manual fallback",sellerCentral:"User-exported reports supported",amazonSellerApi:!!(process.env.SP_API_REFRESH_TOKEN&&process.env.SP_API_CLIENT_ID&&process.env.SP_API_CLIENT_SECRET),manualResearch:true},limits:{maxProducts:MAX_PRODUCTS}});
+
+ if(req.method==="GET"&&pathname==="/api/amazon/connect"){
+  if(!rateLimit(req,res,5))return;
+  const {SP_API_APP_ID,SP_API_REDIRECT_URI,SP_API_CLIENT_ID,SP_API_CLIENT_SECRET}=process.env;
+  if(!SP_API_APP_ID||!SP_API_REDIRECT_URI||!SP_API_CLIENT_ID||!SP_API_CLIENT_SECRET){
+   res.writeHead(503,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer"});
+   return res.end(amazonResultPage("Amazon connection setup needed","<p>Add SP_API_APP_ID, SP_API_CLIENT_ID, SP_API_CLIENT_SECRET and SP_API_REDIRECT_URI in Render Environment. Do not enter your Amazon password in this app.</p>"));
+  }
+  pruneOAuthStates();const state=randomUUID();amazonOAuthStates.set(state,Date.now());
+  const url=new URL("https://sellercentral.amazon.com/apps/authorize/consent");
+  url.searchParams.set("application_id",SP_API_APP_ID);url.searchParams.set("state",state);url.searchParams.set("redirect_uri",SP_API_REDIRECT_URI);
+  if(process.env.SP_API_DRAFT==="true")url.searchParams.set("version","beta");
+  res.writeHead(302,{"location":url.toString(),"cache-control":"no-store","referrer-policy":"no-referrer"});return res.end();
+ }
+ if(req.method==="GET"&&pathname==="/api/amazon/oauth/callback"){
+  const q=new URL(req.url,"http://localhost").searchParams,state=q.get("state"),code=q.get("spapi_oauth_code"),sellerId=q.get("selling_partner_id");
+  pruneOAuthStates();
+  if(!state||!amazonOAuthStates.has(state)||!code){res.writeHead(400,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer"});return res.end(amazonResultPage("Amazon authorization not verified","<p>Authorization state is invalid or expired. Return to the app and connect again.</p>"));}
+  amazonOAuthStates.delete(state);
+  try{
+   const form=new URLSearchParams({grant_type:"authorization_code",code,redirect_uri:process.env.SP_API_REDIRECT_URI,client_id:process.env.SP_API_CLIENT_ID,client_secret:process.env.SP_API_CLIENT_SECRET});
+   const tokenResponse=await fetch("https://api.amazon.com/auth/o2/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded;charset=UTF-8",accept:"application/json"},body:form.toString(),signal:AbortSignal.timeout(20000)});
+   const tokenData=await tokenResponse.json();
+   if(!tokenResponse.ok||!tokenData.refresh_token)throw new Error("Amazon token exchange failed (HTTP "+tokenResponse.status+"). Check app credentials and redirect URI.");
+   const body="<p>Amazon approved seller ID: <b>"+safeHtml(sellerId||"not returned")+"</b>.</p><p class='warn'>Copy this refresh token now. It is shown once and is not stored by the app.</p><textarea readonly>"+safeHtml(tokenData.refresh_token)+"</textarea><p>In Render → your service → Environment, add SP_API_REFRESH_TOKEN with this value, then save and deploy. Never share this token in chat.</p>";
+   res.writeHead(200,{"content-type":"text/html; charset=utf-8","cache-control":"no-store, no-cache, must-revalidate","referrer-policy":"no-referrer","x-content-type-options":"nosniff","content-security-policy":"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'"});return res.end(amazonResultPage("Amazon Seller Central authorization complete",body));
+  }catch(e){res.writeHead(502,{"content-type":"text/html; charset=utf-8","cache-control":"no-store","referrer-policy":"no-referrer"});return res.end(amazonResultPage("Amazon token exchange failed","<p>"+safeHtml(e.message||"Unknown error")+"</p><p>Check app credentials and registered redirect URI, then retry.</p>"));}
+ }
+
+ if(req.method==="GET"&&pathname==="/api/health")return send(res,200,{ok:true,app:"Wholesale2Amazon Pro",version:"0.4.0",mode:"hybrid",connectors:{keepa:!!process.env.KEEPA_API_KEY,frontier:"Frontier public Widen catalog discovery + CSV/manual fallback",sellerCentral:"OAuth connection setup + report import",amazonSellerApi:!!(process.env.SP_API_REFRESH_TOKEN&&process.env.SP_API_CLIENT_ID&&process.env.SP_API_CLIENT_SECRET),amazonOAuthConfigured:!!(process.env.SP_API_APP_ID&&process.env.SP_API_CLIENT_ID&&process.env.SP_API_CLIENT_SECRET&&process.env.SP_API_REDIRECT_URI),manualResearch:true},limits:{maxProducts:MAX_PRODUCTS}});
  if(req.method==="POST"&&pathname==="/api/supplier/frontier/discover"){
   if(!rateLimit(req,res,5))return;
   try{const found=await discoverFrontier();if(!found.products.length)return send(res,502,{error:"Frontier catalog files could not be read or contained no recognizable product rows.",sources:found.sources});return send(res,200,{supplier:"Frontier Co-op",count:found.products.length,sources:found.sources,products:found.products.slice(0,MAX_PRODUCTS),truncated:found.products.length>MAX_PRODUCTS});}catch(e){return send(res,502,{error:"Frontier discovery failed: "+String(e.message||e)});}
