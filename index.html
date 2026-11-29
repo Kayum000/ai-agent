@@ -103,20 +103,38 @@ function calc(p){
  {name:"Resale / compliance",w:12,known:!!p.eligibility,score:p.eligibility==="Verified allowed"?100:p.eligibility==="Approval required"?35:0}
  ];
  const known=parts.filter(x=>x.known),coverage=known.reduce((a,x)=>a+x.w,0),score=coverage?Math.round(known.reduce((a,x)=>a+x.score*x.w,0)/coverage):0;
+ const demandVerified=p.monthly_sales_estimate!==""&&p.monthly_sales_estimate!=null&&num(p.monthly_sales_estimate)>0;
+ const competitionVerified=p.offer_count!==""&&p.offer_count!=null&&num(p.offer_count)>=0;
+ const ratingVerified=p.rating!==""&&p.rating!=null&&num(p.rating)>0;
+ const reviewsVerified=p.review_count!==""&&p.review_count!=null&&num(p.review_count)>=0;
+ const priceHistoryVerified=p.price_90d_avg!==""&&p.price_90d_avg!=null&&num(p.price_90d_avg)>0;
  const bsr=num(p.bsr),bsrKnown=p.bsr!==""&&p.bsr!=null&&bsr>0,bsrPass=bsrKnown&&bsr<=200000;
  const mapViolation=map>0&&sell!==null&&sell<map,exact=p.match_status==="Exact UPC/GTIN + size + pack"&&confidence>=95,eligible=p.eligibility==="Verified allowed",warnings=[];
  if(!complete)warnings.push("Final profit withheld: missing "+missing.join(", "));
  if(!bsrKnown)warnings.push("BSR missing — REVIEW, not eligible");else if(!bsrPass)warnings.push("BSR above 200,000 — REJECT");
- if(!exact)warnings.push("Exact product identity not confirmed");if(!eligible)warnings.push("Resale eligibility not verified");
+ if(!exact)warnings.push("Exact product identity not confirmed");if(p.identity_conflict)warnings.push("UPC identity conflict — do not buy until resolved");if(!eligible)warnings.push("Resale eligibility not verified");
+ if(!demandVerified)warnings.push("Monthly sales not verified");if(!competitionVerified)warnings.push("Seller offer count not verified");if(!ratingVerified||!reviewsVerified)warnings.push("Rating / review evidence incomplete");if(!priceHistoryVerified)warnings.push("90-day price history not verified");
  if(p.specialRisk&&p.specialRisk!=="None identified")warnings.push("Special handling / compliance risk");
  if(num(p.new_seller_count)>0)warnings.push("New sellers present");if(offers>=10)warnings.push("High seller competition");
  if(rating>0&&rating<4)warnings.push("Low customer rating");if(mapViolation)warnings.push("Below MAP");
- return{profit,roi,margin,fees,score,coverage,mapViolation,complete,missing,parts,warnings,exact,eligible,ready:complete&&coverage>=85&&exact&&eligible&&profit>0&&!mapViolation&&bsrPass};
+ return{profit,roi,margin,fees,score,coverage,mapViolation,complete,missing,parts,warnings,exact,eligible,ready:complete&&coverage>=85&&exact&&eligible&&profit>0&&!mapViolation&&bsrPass&&demandVerified&&competitionVerified&&ratingVerified&&reviewsVerified&&priceHistoryVerified&&!p.identity_conflict};
 }
 function dedupeProducts(items){
- const out=[],seen=new Map(),norm=v=>String(v??"").trim().toUpperCase(),canonical=u=>{try{const x=new URL(String(u));return x.hostname.replace(/^www\./,"")+x.pathname.replace(/\/$/,"");}catch{return norm(u);}};
- for(const p of items){const ids=[p.asin&&"ASIN:"+norm(p.asin),p.upc&&"UPC:"+norm(p.upc),p.sku&&"SKU:"+norm(p.sku),p.supplier_link&&"SUP:"+canonical(p.supplier_link)].filter(Boolean);let ix=-1;for(const id of ids){if(seen.has(id)){ix=seen.get(id);break;}}if(ix<0){ix=out.length;out.push({...p});}else{const old=out[ix];for(const [k,v] of Object.entries(p)){if((old[k]==null||old[k]==="")&&v!==""&&v!=null)old[k]=v;}if(old.supplier_link&&/\/search\//i.test(old.supplier_link)&&p.supplier_link&&!/\/search\//i.test(p.supplier_link))old.supplier_link=p.supplier_link;}
- for(const id of ids)seen.set(id,ix);
+ const out=[],seen=new Map(),norm=v=>String(v??"").trim().toUpperCase(),canonical=u=>{try{const x=new URL(String(u));return x.hostname.replace(/^www\\./,"")+x.pathname.replace(/\\/$/,"");}catch{return norm(u);}};
+ for(const p of items){
+  const ids=[p.asin&&"ASIN:"+norm(p.asin),p.upc&&"UPC:"+norm(p.upc),p.sku&&"SKU:"+norm(p.sku),p.supplier_link&&"SUP:"+canonical(p.supplier_link)].filter(Boolean);
+  let ix=-1;for(const id of ids){if(seen.has(id)){ix=seen.get(id);break;}}
+  if(ix<0){ix=out.length;out.push({...p,alternate_upcs:[...(p.alternate_upcs||[])]});}
+  else{
+   const old=out[ix],oldUpc=norm(old.upc),newUpc=norm(p.upc);
+   if(oldUpc&&newUpc&&oldUpc!==newUpc){
+    old.alternate_upcs=[...new Set([...(old.alternate_upcs||[]),oldUpc,newUpc])];
+    old.identity_conflict=true;old.match_status="UPC conflict — manual identity review required";old.match_confidence=0;
+   }
+   for(const [k,v] of Object.entries(p)){if((old[k]==null||old[k]==="")&&v!==""&&v!=null)old[k]=v;}
+   if(old.supplier_link&&/\\/search\\//i.test(old.supplier_link)&&p.supplier_link&&!/\\/search\\//i.test(p.supplier_link))old.supplier_link=p.supplier_link;
+  }
+  for(const id of ids)seen.set(id,ix);
  }
  return out;
 }
@@ -155,7 +173,8 @@ $('csvFile').addEventListener('change',async e=>{
    const imported=importAkibWorkbook(await f.arrayBuffer());importCount=imported.length;products=dedupeProducts(imported);
   }else{
    const parsed=parseCSV(await f.text());
-   products=parsed.map(p=>({...p,wholesale_price:num(p.wholesale_price),selling_price:num(p.selling_price),referral_fee:num(p.referral_fee),fba_fee:num(p.fba_fee),inbound_shipping:num(p.inbound_shipping),prep_cost:num(p.prep_cost),other_cost:num(p.other_cost)}));
+   const optionalMoney=v=>v==null||String(v).trim()===""?"":num(v);
+   products=parsed.map(p=>({...p,wholesale_price:optionalMoney(p.wholesale_price),selling_price:optionalMoney(p.selling_price),referral_fee:optionalMoney(p.referral_fee),fba_fee:optionalMoney(p.fba_fee),fulfillment_fee:optionalMoney(p.fulfillment_fee),inbound_shipping:optionalMoney(p.inbound_shipping),prep_cost:optionalMoney(p.prep_cost),other_cost:optionalMoney(p.other_cost),tax:optionalMoney(p.tax)}));
   }
   $('startResearchBtn').disabled=!products.length;
   $('researchStatus').textContent=products.length+' unique products imported from '+f.name+' (duplicates removed: '+(importCount-products.length)+'). Buy/sell price, unit profit and quantity-based total profit are shown.';
